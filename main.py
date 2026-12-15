@@ -2315,6 +2315,99 @@ def pro_clip(clip_path, clip, transcript):
             0.0, recut.total_duration(segments))
 
 
+TIGHTEN_FILLERS = {"um", "umm", "uh", "uhh", "uhm", "erm", "er", "ah", "hmm", "mm", "mhm"}
+
+
+def tighten_segments(words, start, end, max_gap=0.45, lead=0.08, tail=0.12,
+                     min_keep=0.25):
+    """Kept stretches (source-absolute) of a clip once its filler words and
+    its pauses longer than ``max_gap`` are cut. ``words`` are
+    [{'w','s','e'}] sorted by start. The first stretch keeps the clip's own
+    opening and the last its own ending, so the snapped boundaries survive.
+    Returns [] when there is nothing worth cutting."""
+    def is_filler(text):
+        return re.sub(r"[^a-z]", "", str(text).lower()) in TIGHTEN_FILLERS
+
+    inside = [w for w in words if w["e"] > start and w["s"] < end]
+    spoken = [w for w in inside if not is_filler(w["w"])]
+    if len(spoken) < 2:
+        return []
+    runs, cur = [], [spoken[0]]
+    for prev, w in zip(spoken, spoken[1:]):
+        filler_between = any(is_filler(f["w"]) and prev["e"] <= f["s"] < w["s"]
+                             for f in inside)
+        if w["s"] - prev["e"] > max_gap or filler_between:
+            runs.append(cur)
+            cur = [w]
+        else:
+            cur.append(w)
+    runs.append(cur)
+    if len(runs) < 2:
+        return []
+    def next_word_start(t):
+        later = [w["s"] for w in inside if w["s"] >= t]
+        return min(later) if later else end
+
+    def prev_word_end(t):
+        earlier = [w["e"] for w in inside if w["e"] <= t]
+        return max(earlier) if earlier else start
+
+    segs = []
+    for k, run in enumerate(runs):
+        # Air around the words, but never into a cut filler or the next word.
+        s = start if k == 0 else max(start, run[0]["s"] - lead,
+                                     prev_word_end(run[0]["s"]) + 0.02)
+        e = end if k == len(runs) - 1 else min(end, run[-1]["e"] + tail,
+                                               next_word_start(run[-1]["e"]) - 0.02)
+        if segs and s - segs[-1]["end"] < 0.15:
+            segs[-1]["end"] = e
+        elif e - s >= min_keep:
+            segs.append({"start": round(s, 3), "end": round(e, 3)})
+    if len(segs) < 2:
+        return []
+    removed = (end - start) - sum(x["end"] - x["start"] for x in segs)
+    return segs if removed >= 1.0 else []
+
+
+def tighten_clip(clip_path, clip, transcript, start, end):
+    """Cut the filler words and dead pauses out of a framed clip
+    (``TIGHTEN_PAUSES=1``; ``TIGHTEN_MAX_GAP`` seconds, default 0.45).
+
+    Same contract as pro_clip: returns (tightened clean path, clip-relative
+    transcript, 0.0, duration, layout ranges on the new timeline), or None.
+    The canonical reframe stays untouched, so the editor still starts from
+    the full clip. Any failure ships the clip as it is."""
+    if os.environ.get("TIGHTEN_PAUSES", "0") != "1":
+        return None
+    try:
+        import recut
+        import layout_ranges as _layouts
+        try:
+            max_gap = float(os.environ.get("TIGHTEN_MAX_GAP", "0.45"))
+        except ValueError:
+            max_gap = 0.45
+        segs = tighten_segments(recut.transcript_words(transcript), start, end,
+                                max_gap=max_gap)
+        if not segs:
+            return None
+        local = [{"start": round(x["start"] - start, 3),
+                  "end": round(x["end"] - start, 3)} for x in segs]
+        folder = os.path.dirname(clip_path)
+        out_path = os.path.join(
+            folder, f"recut_{int(time.time())}_tight_{os.path.basename(clip_path)}")
+        recut.run_cut_concat(clip_path, local, out_path, folder)
+        ranges = _layouts.remap(clip.get("layout_ranges"), local)
+        _layouts.write(out_path, ranges)
+        before, after = end - start, recut.total_duration(segs)
+        clip["tightened"] = {"segments": segs, "seconds_removed": round(before - after, 2)}
+        print(f"   ✂️ Tightened: {before:.1f}s -> {after:.1f}s "
+              f"({len(segs)} stretch(es), fillers and pauses cut)")
+        return (out_path, recut.virtual_transcript(transcript, segs), 0.0, after, ranges)
+    except Exception as e:
+        print(f"   ℹ️ Tighten skipped ({type(e).__name__}: {e}) — clip ships as it is.")
+        return None
+
+
 def trim_subtitle_band(input_video, band):
     """Copy of a cut clip without the source's burned-in subtitle band.
 
@@ -4050,7 +4143,14 @@ if __name__ == '__main__':
                         deliver_path = base_path = pro[0]
                         words, w_start, w_end = pro[1:]
                         cap_style = clip.get('caption_style')
-                    split_ranges = _layouts.split_ranges(clip['layout_ranges'])
+                    # Tighten: cut fillers and dead pauses (TIGHTEN_PAUSES=1).
+                    tight = tighten_clip(clip_final_path, clip, transcript, start, end) \
+                        if success and not pro else None
+                    if tight:
+                        deliver_path = base_path = tight[0]
+                        words, w_start, w_end = tight[1:4]
+                    split_ranges = _layouts.split_ranges(
+                        tight[4] if tight else clip['layout_ranges'])
                     if success and os.environ.get("AUTO_HOOK") == "1":
                         # Captions ride the hook's ffmpeg (one decode, two
                         # outputs) when both are on; see auto_hook_clip.
