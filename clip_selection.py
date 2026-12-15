@@ -454,9 +454,44 @@ def dedupe_overlapping(shorts, ratio=0.25):
     return [c for _, c in sorted(kept, key=lambda p: p[0])]
 
 
+_THOUGHT_END_CHARS = ".!?…。！？"
+_TRAILING_JUNK = "\"'”’)]}» "
+
+
+def _ends_thought(text):
+    """True when a transcript word closes a sentence (``car.``, ``why?``)."""
+    t = str(text or "").rstrip(_TRAILING_JUNK)
+    return bool(t) and t[-1] in _THOUGHT_END_CHARS
+
+
+def extend_end_to_thought(word_idx, clip_start, words, video_duration,
+                          max_duration=60.0, max_extend=12.0, min_pause=0.8):
+    """Index of the word where the thought that word ``word_idx`` is part of
+    finishes: the first word at or after it that ends a sentence, or that is
+    followed by a pause of ``min_pause`` seconds. Never past ``max_extend``
+    seconds later or past ``max_duration`` from ``clip_start``. Returns
+    ``word_idx`` unchanged when no such ending is in reach, so a model end that
+    already lands on a finished sentence is left alone.
+    """
+    n = len(words)
+    base_end = float(words[word_idx].get("e", 0))
+    for j in range(word_idx, n):
+        e = float(words[j].get("e", 0))
+        if e - base_end > max_extend or e - clip_start > max_duration:
+            break
+        if e > float(video_duration):
+            break
+        if _ends_thought(words[j].get("w")):
+            return j
+        if j + 1 < n and float(words[j + 1].get("s", 0)) - e >= min_pause:
+            return j
+    return word_idx
+
+
 def snap_clip_to_words(start, end, words, video_duration,
                        min_duration=15.0, max_duration=60.0,
-                       search_window=1.5, max_lead=0.35, max_tail=0.45):
+                       search_window=1.5, max_lead=0.35, max_tail=0.45,
+                       finish_thought=True):
     """
     Snap Gemini-proposed clip boundaries onto real word boundaries plus a bit
     of the surrounding silence. LLMs are bad at millisecond arithmetic; the
@@ -492,6 +527,13 @@ def snap_clip_to_words(start, end, words, video_duration,
     candidates = [e for e in ends if abs(e - new_end) <= search_window]
     if candidates:
         word_end = min(candidates, key=lambda e: abs(e - new_end))
+        if finish_thought:
+            # The model often stops a beat early, mid-point. Carry the end on
+            # to where the sentence (or the speaker's pause) actually lands.
+            idx = ends.index(word_end)
+            idx = extend_end_to_thought(idx, new_start, words, video_duration,
+                                        max_duration=max_duration)
+            word_end = ends[idx]
         next_starts = [s for s in starts if s >= word_end]
         if next_starts:
             gap = max(0.0, min(next_starts) - word_end)

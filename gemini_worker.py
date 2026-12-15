@@ -304,6 +304,15 @@ CLIP RULES:
 - THE 2-SECOND RULE: the clip MUST open on its strongest moment. If the first
   2 seconds would not stop a cold viewer from scrolling, move the start or skip the clip.
 - Start slightly before the hook and end slightly after the payoff when possible.
+- FINISH THE THOUGHT: the clip ends only once the speaker has completed the
+  point, story or punchline: on the last word of a full sentence, never
+  mid-sentence and never on a setup whose answer comes next. If the payoff
+  lands a few seconds after the obvious line, include it. Most strong talking
+  clips run 25-45 seconds; a clip under 20 seconds is usually a fragment, not
+  a story, so only return one when the whole moment truly fits.
+- PICK THE STRONGEST MOMENTS: favour a clear story or argument with a payoff,
+  a surprising fact or number, real emotion, or a quotable line. Skip
+  pleasantries, setup with no payoff, and the interviewer talking.
 - When a window has `viewer_moments` ([start, end] stretches the stream's
   viewers clipped), the best clip of that window should cover the strongest
   of them, opening a few seconds before it so the moment has its setup.
