@@ -27,8 +27,17 @@ def get_whisper_config():
 
 # Decode params shared by both transcription paths. condition_on_previous_text
 # is off to avoid repetition/hallucination loops; vad_filter drops silence.
+def _beam_size():
+    """``WHISPER_BEAM_SIZE`` (default 5). 1 decodes greedily: about 2-3x
+    faster on a CPU, with slightly rougher transcripts on hard audio."""
+    try:
+        return max(1, int(os.environ.get("WHISPER_BEAM_SIZE", "") or 5))
+    except ValueError:
+        return 5
+
+
 WHISPER_TRANSCRIBE_PARAMS = {
-    "beam_size": 5,
+    "beam_size": _beam_size(),
     "vad_filter": True,
     "condition_on_previous_text": False,
     "word_timestamps": True,
