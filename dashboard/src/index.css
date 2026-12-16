@@ -15,6 +15,9 @@
   body {
     @apply bg-paper text-ink2 antialiased;
     font-family: var(--font-body);
+    /* garage pegboard: a faint dot grid behind everything */
+    background-image: var(--pegboard);
+    background-size: 22px 22px;
     font-variant-numeric: tabular-nums;
     /* A single stray wide child (a log line, a long URL) used to make the whole
        app pan sideways on a phone. Panes that really are wide scroll on their own. */
@@ -53,11 +56,10 @@
   /* hairline card, lit from within — replaces every glass/surface card */
   .card,
   .glass-panel {
-    background:
-      radial-gradient(120% 90% at 50% 0%, var(--color-paper-emit) 0%, transparent 70%),
-      var(--color-paper-2);
-    border: 1px solid var(--color-rule);
+    background: var(--color-paper-2);
+    border: 1px solid var(--color-rule-2);
     border-radius: var(--radius-card);
+    box-shadow: var(--shadow-hard);
   }
 
   .card-hover {
@@ -106,18 +108,22 @@
     @apply inline-flex items-center justify-center gap-2 px-6 py-3 text-sm font-medium lowercase;
     background: var(--color-accent);
     color: var(--color-accent-ink);
-    border-radius: 999px;
-    transition: filter var(--dur-short) var(--ease-out), transform var(--dur-short) var(--ease-out);
+    font-weight: 700;
+    border: 2px solid oklch(12% 0.01 60);
+    border-radius: var(--radius-input);
+    box-shadow: var(--shadow-hard);
+    transition: filter var(--dur-short) var(--ease-out), transform 80ms ease, box-shadow 80ms ease;
   }
-  .btn-primary:hover { filter: brightness(1.08); }
-  .btn-primary:active { transform: translateY(1px); }
+  .btn-primary:hover { filter: brightness(1.05); }
+  .btn-primary:active { transform: translate(2px, 2px); box-shadow: 1px 1px 0 oklch(0% 0 0 / 0.45); }
   .btn-primary:disabled { opacity: 0.45; cursor: not-allowed; }
 
   .btn-ghost {
     @apply inline-flex items-center justify-center gap-2 px-6 py-3 text-sm font-medium lowercase text-ink;
     background: transparent;
     border: 1px solid var(--color-rule-2);
-    border-radius: 999px;
+    border-radius: var(--radius-input);
+    box-shadow: var(--shadow-hard-sm);
     transition: border-color var(--dur-short) var(--ease-out), background-color var(--dur-short) var(--ease-out);
   }
   .btn-ghost:hover { border-color: var(--color-accent); }
@@ -127,7 +133,7 @@
   .btn-quiet {
     @apply inline-flex items-center justify-center gap-2 px-4 py-2 text-sm lowercase text-ink2;
     background: var(--color-paper-3);
-    border-radius: 999px;
+    border-radius: var(--radius-input);
     transition: filter var(--dur-short) var(--ease-out);
   }
   .btn-quiet:hover { filter: brightness(1.15); }
@@ -136,7 +142,7 @@
     @apply inline-flex items-center justify-center gap-2 px-4 py-2 text-sm lowercase;
     color: var(--color-danger);
     border: 1px solid color-mix(in oklab, var(--color-danger) 40%, transparent);
-    border-radius: 999px;
+    border-radius: var(--radius-input);
     transition: background-color var(--dur-short) var(--ease-out);
   }
   .btn-danger:hover { background: color-mix(in oklab, var(--color-danger) 12%, transparent); }
@@ -146,7 +152,7 @@
     font-size: 10.5px;
     letter-spacing: var(--tracking-micro);
     text-transform: uppercase;
-    border-radius: 999px;
+    border-radius: 2px;
     padding: 2px 10px;
     display: inline-flex;
     align-items: center;
@@ -155,7 +161,8 @@
   .badge-ok     { color: var(--color-ok);     background: color-mix(in oklab, var(--color-ok) 12%, transparent); }
   .badge-warn   { color: var(--color-warn);   background: color-mix(in oklab, var(--color-warn) 12%, transparent); }
   .badge-danger { color: var(--color-danger); background: color-mix(in oklab, var(--color-danger) 12%, transparent); }
-  .badge-brass  { color: var(--color-accent); background: color-mix(in oklab, var(--color-accent) 12%, transparent); }
+  /* tape label: a strip of lime tape, stuck on slightly crooked */
+  .badge-brass  { color: var(--color-accent-ink); background: var(--color-accent); transform: rotate(-1.5deg); box-shadow: var(--shadow-hard-sm); font-weight: 600; }
   /* Floating badge overlapping a card border ("most popular"): needs an OPAQUE
      base or the border line shows straight through the pill. */
   .badge-float  {
@@ -262,5 +269,41 @@
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
+  }
+}
+
+/* ChopShop workshop bits, used by the studio screens */
+@layer components {
+  .tape {
+    display: inline-block;
+    font-family: var(--font-mono);
+    font-size: 11px;
+    font-weight: 500;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    padding: 3px 10px;
+    color: var(--color-accent-ink);
+    background: var(--color-accent);
+    transform: rotate(-1.5deg);
+    box-shadow: var(--shadow-hard-sm);
+  }
+  .tape-orange { background: var(--color-accent-2); color: oklch(18% 0.03 45); }
+  .tape-cream  { background: var(--color-ink); color: oklch(18% 0.01 60); }
+  .stencil {
+    font-family: var(--font-display);
+    letter-spacing: var(--tracking-display);
+    text-transform: lowercase;
+    color: var(--color-ink);
+  }
+  .bench {
+    background: var(--color-paper-2);
+    border: 1px solid var(--color-rule-2);
+    border-radius: var(--radius-card);
+    box-shadow: var(--shadow-hard);
+  }
+  .bench-row { border-top: 1px dashed var(--color-rule-2); }
+  .highlight {
+    background: linear-gradient(transparent 55%, color-mix(in oklab, var(--color-accent) 45%, transparent) 55%);
+    padding: 0 2px;
   }
 }

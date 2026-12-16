@@ -218,11 +218,11 @@ export default function CancelPlanModal({ plan, periodEnd, onClose, onCanceled }
 
   return (
     <Modal isOpen onClose={busy ? undefined : keep} eyebrow={`CANCEL PLAN · ${step + 1}/3`}
-           title={['Why are you cancelling?', 'How was OpenShorts?',
+           title={['Why are you cancelling?', 'How was ChopShop?',
                    offer || pause ? 'Before you go' : 'Confirm cancellation'][step]}>
       {step === 0 && (
         <div className="space-y-4">
-          <p className="text-sm text-muted">Your answer goes straight to the people building OpenShorts.</p>
+          <p className="text-sm text-muted">Your answer goes straight to the people building ChopShop.</p>
           <div className="space-y-1.5">
             {REASONS.map(([value, label]) => (
               <label key={value}
@@ -268,7 +268,7 @@ export default function CancelPlanModal({ plan, periodEnd, onClose, onCanceled }
           {review.trim() && (
             <label className="flex items-start gap-2 text-sm text-ink2 cursor-pointer">
               <input type="checkbox" checked={publicOk} onChange={(e) => setPublicOk(e.target.checked)} className="mt-0.5" />
-              OpenShorts may quote this review publicly (first name only).
+              ChopShop may quote this review publicly (first name only).
             </label>
           )}
           <div className="flex items-center justify-between gap-2 pt-1">

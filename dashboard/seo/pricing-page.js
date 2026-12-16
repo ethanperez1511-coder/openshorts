@@ -2,7 +2,7 @@
  *
  * Until October 2026 /pricing was a 301 to the homepage table (/#pricing). A
  * redirect to an anchor cannot be cited as a pricing page, and price questions
- * ("is OpenShorts free", "cheaper than Opus Clip") are answered from pages that
+ * ("is ChopShop free", "cheaper than Opus Clip") are answered from pages that
  * are one. The homepage table stays; this page states the same plans in plain
  * HTML for readers and engines that never run the app.
  *
@@ -21,7 +21,7 @@ const CLOUD = EDITIONS.cloud
 const PLANS = PRICE_MODELS.openshorts.plans
 const plan = (name) => {
   const p = PLANS.find((x) => x.name === name)
-  if (!p) throw new Error(`[pricing-page] no OpenShorts plan "${name}" in data.js PRICE_MODELS`)
+  if (!p) throw new Error(`[pricing-page] no ChopShop plan "${name}" in data.js PRICE_MODELS`)
   return p
 }
 const FREE = plan('Free')
@@ -77,11 +77,11 @@ const vizard = COMPETITORS.vizard
 
 const faq = [
   {
-    q: 'Is OpenShorts free?',
+    q: 'Is ChopShop free?',
     a: CANONICAL_ANSWERS.isItFree,
   },
   {
-    q: 'How much does OpenShorts cost?',
+    q: 'How much does ChopShop cost?',
     a: CANONICAL_ANSWERS.pricing,
   },
   {
@@ -93,11 +93,11 @@ const faq = [
     a: `There is a free plan instead, with no credit card: your first video is clipped whole up to ${FIRST_VIDEO_MINUTES} minutes, then ${FREE.monthly.minutes} minutes a month, with a watermark. Upgrading removes the watermark, also from the clips you already made.`,
   },
   {
-    q: 'Can OpenShorts post the clips to my socials for me?',
+    q: 'Can ChopShop post the clips to my socials for me?',
     a: 'Yes, on every paid plan. Connect TikTok, Instagram, YouTube, Facebook, LinkedIn, Threads and Bluesky once and post or schedule each clip to all of them from the app. With Autopilot on, every new video on your YouTube channel is clipped by itself and the best clips are scheduled one a day. The free plan is download only.',
   },
   {
-    q: 'I only want to post videos I already have. Do I need OpenShorts?',
+    q: 'I only want to post videos I already have. Do I need ChopShop?',
     a: CANONICAL_ANSWERS.justPosting,
   },
   {
@@ -110,7 +110,7 @@ const faq = [
   },
   {
     q: 'How does it compare with Opus Clip and Vizard?',
-    a: `All three bill by the minute of source video. Opus Clip starts at ${opus.entryPrice} for 150 minutes and Vizard Creator is 600 minutes for $29/month ($14.50 billed yearly), checked ${opus.checked}. Vizard is cheaper per minute at volume; OpenShorts is cheaper to start ($${CLOUD.lowPrice}/month for ${PAID[0].monthly.minutes} minutes) and the only one you can also run yourself for free.`,
+    a: `All three bill by the minute of source video. Opus Clip starts at ${opus.entryPrice} for 150 minutes and Vizard Creator is 600 minutes for $29/month ($14.50 billed yearly), checked ${opus.checked}. Vizard is cheaper per minute at volume; ChopShop is cheaper to start ($${CLOUD.lowPrice}/month for ${PAID[0].monthly.minutes} minutes) and the only one you can also run yourself for free.`,
   },
   {
     q: 'Can I cancel at any time?',
@@ -120,7 +120,7 @@ const faq = [
 
 const offer = (p, interval) => ({
   '@type': 'Offer',
-  name: `OpenShorts Cloud ${p.name}${interval === 'year' ? ' (billed yearly)' : ''}`,
+  name: `ChopShop Cloud ${p.name}${interval === 'year' ? ' (billed yearly)' : ''}`,
   price: String(interval === 'year' ? Math.round(p.yearly.price * 12) : p.monthly.price),
   priceCurrency: CLOUD.currency,
   description: `${p.monthly.minutes} minutes of source video a month, no watermark, auto-posting to TikTok, Instagram, YouTube, Facebook, LinkedIn, Threads and Bluesky, and Autopilot.`,
@@ -136,23 +136,23 @@ const offer = (p, interval) => ({
 const appNode = {
   '@type': 'SoftwareApplication',
   '@id': `${SITE.url}/pricing#app`,
-  name: 'OpenShorts',
+  name: 'ChopShop',
   url: `${SITE.url}/pricing`,
   applicationCategory: 'MultimediaApplication',
-  operatingSystem: 'Web browser (OpenShorts Cloud); Docker (self-hosted)',
+  operatingSystem: 'Web browser (ChopShop Cloud); Docker (self-hosted)',
   isAccessibleForFree: true,
   publisher: { '@id': `${SITE.url}/#organization` },
   offers: [
     {
       '@type': 'Offer',
-      name: 'OpenShorts self-hosted',
+      name: 'ChopShop self-hosted',
       price: '0',
       priceCurrency: CLOUD.currency,
       description: 'Free and open source under MIT. No watermark, no cap; your own hardware and API keys.',
     },
     {
       '@type': 'Offer',
-      name: 'OpenShorts Cloud free plan',
+      name: 'ChopShop Cloud free plan',
       price: '0',
       priceCurrency: CLOUD.currency,
       description: `First video clipped whole up to ${FIRST_VIDEO_MINUTES} minutes, then ${FREE.monthly.minutes} minutes a month, with a watermark. No credit card.`,
@@ -164,9 +164,9 @@ const appNode = {
 export function pricingPage() {
   return {
     path: '/pricing',
-    title: 'OpenShorts Pricing: Free to Self-Host, Cloud From $12/mo',
-    description: `OpenShorts pricing: free and open source to self-host, or Cloud with a free plan and paid plans of $12, $29 and $59 a month for 100, 300 and 750 minutes.`,
-    h1: `OpenShorts pricing: free to self-host, Cloud from $${CLOUD.lowPrice}/month`,
+    title: 'ChopShop Pricing: Free to Self-Host, Cloud From $12/mo',
+    description: `ChopShop pricing: free and open source to self-host, or Cloud with a free plan and paid plans of $12, $29 and $59 a month for 100, 300 and 750 minutes.`,
+    h1: `ChopShop pricing: free to self-host, Cloud from $${CLOUD.lowPrice}/month`,
     breadcrumb: [{ name: 'Pricing' }],
     published: PUBLISHED,
     updated: PUBLISHED,
@@ -174,7 +174,7 @@ export function pricingPage() {
     related: ['/alternatives', '/opus-clip-pricing', '/free-ai-clipping-tools-compared', '/self-hosted-ai-clip-maker'],
     cta: false,
     tldr: [
-      `OpenShorts has two editions. Self-hosted is free and open source under MIT: run it with Docker, bring your own API keys, no watermark and no usage cap. OpenShorts Cloud is the hosted service: your first video is clipped free up to ${FIRST_VIDEO_MINUTES} minutes, then ${FREE.monthly.minutes} minutes a month with a watermark and no credit card; paid plans remove the watermark.`,
+      `ChopShop has two editions. Self-hosted is free and open source under MIT: run it with Docker, bring your own API keys, no watermark and no usage cap. ChopShop Cloud is the hosted service: your first video is clipped free up to ${FIRST_VIDEO_MINUTES} minutes, then ${FREE.monthly.minutes} minutes a month with a watermark and no credit card; paid plans remove the watermark.`,
       esc(CANONICAL_ANSWERS.pricing),
     ],
     top: table,
@@ -209,10 +209,10 @@ Upload-Post account; Autopilot is Cloud only.</p>
 
 <h2>Paying by the source minute</h2>
 <p>Most AI clippers bill by the minute of video you import, and so does
-OpenShorts Cloud. For comparison, checked ${esc(opus.checked)}: Opus Clip starts
+ChopShop Cloud. For comparison, checked ${esc(opus.checked)}: Opus Clip starts
 at ${esc(opus.entryPrice)} for 150 minutes, and Vizard at ${esc(vizard.entryPrice)}
 for 600 minutes. Per minute, Vizard is the cheaper of the three at volume;
-OpenShorts is the cheapest of the three to start and the only one you can run yourself. The
+ChopShop is the cheapest of the three to start and the only one you can run yourself. The
 <a href="/alternatives">alternatives page</a> has every tool's plans.</p>
 
 <h2>Common questions</h2><dl class="faq">${faq.map((f) => `<dt>${esc(f.q)}</dt><dd>${esc(f.a)}</dd>`).join('')}</dl>

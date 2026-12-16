@@ -1,4 +1,5 @@
-/* Hallmark · genre: atmospheric · theme: lumen (night foundry) · design-system: design.md · designed-as-app
+/* ChopShop · theme: garage workshop (warm charcoal, cream, lime highlighter)
+ * was: Hallmark · genre: atmospheric · theme: lumen (night foundry) · design-system: design.md · designed-as-app
  * macrostructure: Marquee Hero (marketing) / Workbench (app) / Long Document (content)
  * nav: N9 edge-aligned · footer: Ft5 statement · enrichment: filament apparatus (landing only)
  * pre-emit critique: P5 H4 E4 S5 R5 V4
@@ -6,27 +7,27 @@
 
 :root {
   /* paper */
-  --color-paper: oklch(13% 0.014 265);
-  --color-paper-2: oklch(16.5% 0.015 265);
-  --color-paper-3: oklch(20% 0.016 265);
+  --color-paper: oklch(16% 0.006 60);
+  --color-paper-2: oklch(19.5% 0.007 60);
+  --color-paper-3: oklch(23.5% 0.008 60);
 
   /* ink */
-  --color-ink: oklch(96% 0.006 262);
-  --color-ink-2: oklch(86% 0.01 262);
-  --color-muted: oklch(64% 0.012 262);
+  --color-ink: oklch(95% 0.022 90);
+  --color-ink-2: oklch(86% 0.02 85);
+  --color-muted: oklch(65% 0.018 75);
 
   /* rules */
-  --color-rule: oklch(96% 0.006 262 / 0.08);
-  --color-rule-2: oklch(96% 0.006 262 / 0.14);
-  --rule-blueprint: oklch(96% 0.006 262 / 0.04);
+  --color-rule: oklch(95% 0.022 90 / 0.08);
+  --color-rule-2: oklch(95% 0.022 90 / 0.14);
+  --rule-blueprint: oklch(95% 0.022 90 / 0.04);
 
   /* accents */
-  --color-accent: oklch(76% 0.17 50);
-  --color-accent-ink: oklch(17% 0.03 50);
-  --color-accent-2: oklch(68% 0.16 18);
-  --color-glow: oklch(80% 0.16 50 / 0.42);
-  --color-paper-emit: oklch(76% 0.17 50 / 0.04);
-  --color-focus: oklch(76% 0.17 50);
+  --color-accent: oklch(90% 0.19 120);
+  --color-accent-ink: oklch(20% 0.05 125);
+  --color-accent-2: oklch(72% 0.17 45);
+  --color-glow: oklch(90% 0.19 120 / 0.42);
+  --color-paper-emit: oklch(90% 0.19 120 / 0.04);
+  --color-focus: oklch(90% 0.19 120);
 
   /* states */
   --color-ok: oklch(75% 0.11 150);
@@ -34,16 +35,21 @@
   --color-warn: oklch(78% 0.14 75);
 
   /* type */
-  --font-display: "Instrument Serif", ui-serif, Georgia, serif;
+  --font-display: "Archivo Black", "Geist", ui-sans-serif, sans-serif;
   --font-body: "Geist", ui-sans-serif, system-ui, -apple-system, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
-  --text-display: clamp(3rem, 6vw + 1rem, 6rem);
-  --tracking-display: -0.032em;
+  --text-display: clamp(2.4rem, 4.5vw + 1rem, 4.6rem);
+  --tracking-display: -0.02em;
   --tracking-micro: 0.10em;
 
   /* geometry */
-  --radius-card: 10px;
-  --radius-input: 8px;
+  --radius-card: 5px;
+  --radius-input: 4px;
+
+  /* garage: hard offset shadows, pegboard */
+  --shadow-hard: 3px 3px 0 oklch(0% 0 0 / 0.45);
+  --shadow-hard-sm: 2px 2px 0 oklch(0% 0 0 / 0.45);
+  --pegboard: radial-gradient(oklch(95% 0.022 90 / 0.05) 1px, transparent 1.5px);
 
   /* motion */
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);

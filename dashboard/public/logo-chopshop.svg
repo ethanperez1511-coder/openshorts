@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="ChopShop">
+  <rect x="2" y="2" width="60" height="60" rx="8" fill="#c8f25a" stroke="#14110e" stroke-width="3"/>
+  <!-- a play button, chopped clean through -->
+  <path d="M22 16 L46 32 L22 48 Z" fill="#14110e"/>
+  <path d="M12 44 L52 20" stroke="#c8f25a" stroke-width="5" stroke-linecap="square"/>
+  <path d="M10 46 L14 43.6" stroke="#14110e" stroke-width="2.5"/>
+  <path d="M50 21.4 L54 19" stroke="#14110e" stroke-width="2.5"/>
+</svg>

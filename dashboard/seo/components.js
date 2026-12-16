@@ -55,24 +55,24 @@ export const COMPONENTS_CSS = `
 .calc input[type=range]{width:100%;accent-color:var(--brass)}
 .calc .billing{display:flex;gap:.35rem}
 .calc .billing button{background:transparent;border:1px solid var(--rule2);color:var(--ink2);border-radius:999px;padding:.35rem .85rem;font:inherit;font-size:.85rem;cursor:pointer}
-.calc .billing button[aria-pressed=true]{background:var(--brass);border-color:var(--brass);color:oklch(17% 0.03 50)}
+.calc .billing button[aria-pressed=true]{background:var(--brass);border-color:var(--brass);color:oklch(20% 0.05 125)}
 .bars{list-style:none;padding:0;margin:0}
 .bars li{display:grid;grid-template-columns:8.5rem 1fr;gap:.25rem 1rem;align-items:center;padding:.6rem 0;border-top:1px solid var(--rule);margin:0}
 .bars .bt{font-weight:500;color:var(--ink);line-height:1.3}
 .bars .bt small{display:block;font-weight:400;font-size:.78rem;color:var(--muted)}
 @media(max-width:36rem){.bars li{grid-template-columns:1fr}.bars .bt small{display:inline;margin-left:.4rem}}
 .bars .track{position:relative;height:1.9rem;background:var(--paper);border-radius:6px;overflow:hidden}
-.bars .fill{position:absolute;inset:0 auto 0 0;background:oklch(64% 0.012 262 / .35);border-radius:6px;min-width:2px;transition:width .25s}
+.bars .fill{position:absolute;inset:0 auto 0 0;background:oklch(65% 0.018 75 / .35);border-radius:6px;min-width:2px;transition:width .25s}
 .bars li.us .fill{background:var(--brass)}
 .bars .val{position:absolute;left:.6rem;top:50%;transform:translateY(-50%);font-size:.85rem;color:var(--ink);white-space:nowrap}
-.bars li.us .val{color:oklch(17% 0.03 50);font-weight:600}
+.bars li.us .val{color:oklch(20% 0.05 125);font-weight:600}
 .bars li.us .val.ext{color:var(--brass)}
 .bars .val.ext{color:var(--ink)}
 .calc-note{font-size:.8rem;color:var(--muted);margin:.75rem 0 0}
 .flow{display:grid;gap:1rem;grid-template-columns:1fr;margin:1.5rem 0}
 @media(min-width:44rem){.flow{grid-template-columns:1fr 1fr}}
 .lane{background:var(--paper2);border:1px solid var(--rule2);border-radius:14px;padding:1.1rem 1.2rem}
-.lane.us{border-color:oklch(76% 0.17 50 / .55)}
+.lane.us{border-color:oklch(90% 0.19 120 / .55)}
 .lane h3{margin:0 0 .8rem;font-family:var(--display);font-weight:400;font-size:1.3rem}
 .lane ol{list-style:none;padding:0;margin:0;counter-reset:s}
 .lane li{position:relative;padding:.55rem 0 .55rem 2.3rem;margin:0;border-top:1px dashed var(--rule2);font-size:.92rem}
@@ -80,12 +80,12 @@ export const COMPONENTS_CSS = `
 .lane li::before{counter-increment:s;content:counter(s);position:absolute;left:0;top:.5rem;width:1.6rem;height:1.6rem;border-radius:50%;
   display:grid;place-items:center;font-family:var(--mono);font-size:.72rem;background:var(--paper3);color:var(--ink2)}
 .lane li.you::after{content:"you";font-family:var(--mono);font-size:.62rem;letter-spacing:.08em;text-transform:uppercase;
-  margin-left:.5rem;padding:.1rem .45rem;border-radius:999px;background:oklch(76% 0.17 50 / .18);color:var(--brass)}
-.lane.us li::before{background:oklch(76% 0.17 50 / .2);color:var(--brass)}
+  margin-left:.5rem;padding:.1rem .45rem;border-radius:999px;background:oklch(90% 0.19 120 / .18);color:var(--brass)}
+.lane.us li::before{background:oklch(90% 0.19 120 / .2);color:var(--brass)}
 .verdict{display:grid;gap:1rem;grid-template-columns:1fr;margin:1.5rem 0}
 @media(min-width:44rem){.verdict{grid-template-columns:1fr 1fr}}
 .verdict div{border:1px solid var(--rule2);border-radius:14px;padding:1.1rem 1.2rem;background:var(--paper2)}
-.verdict .us{border-color:oklch(76% 0.17 50 / .55)}
+.verdict .us{border-color:oklch(90% 0.19 120 / .55)}
 .verdict strong{display:block;font-family:var(--display);font-weight:400;font-size:1.3rem;color:var(--ink);margin-bottom:.6rem}
 .verdict ul{margin:0;padding-left:1.1rem}
 .verdict li{font-size:.92rem}
@@ -94,14 +94,14 @@ export const COMPONENTS_CSS = `
 /** The answer at a glance: 3-4 tiles of { k: label, v: value, s: detail }. */
 /** Non-affiliation line for pages that name a game, publisher or platform. */
 export const trademarkNote = (marks, owners) =>
-  `<p class="tm-note">OpenShorts is an independent tool and is not affiliated with, endorsed or sponsored by ${owners}. ${marks} ${marks.includes(',') || marks.includes(' and ') ? 'are trademarks of their respective owners' : 'is a trademark of its owner'}, used here only to say which footage the tool works with.</p>`
+  `<p class="tm-note">ChopShop is an independent tool and is not affiliated with, endorsed or sponsored by ${owners}. ${marks} ${marks.includes(',') || marks.includes(' and ') ? 'are trademarks of their respective owners' : 'is a trademark of its owner'}, used here only to say which footage the tool works with.</p>`
 
 export const factTiles = (facts) =>
   `<div class="facts">${facts
     .map((f) => `<div class="fact"><span class="k">${esc(f.k)}</span><span class="v">${esc(f.v)}</span><span class="s">${esc(f.s || '')}</span></div>`)
     .join('')}</div>`
 
-/* Real product output: a 16:9 source excerpt next to the 9:16 clip OpenShorts
+/* Real product output: a 16:9 source excerpt next to the 9:16 clip ChopShop
  * made from it. Every source here is Creative Commons Attribution or our own,
  * and the credit line under the block is what the licence asks for. */
 export const DEMOS = {
@@ -121,7 +121,7 @@ export const DEMOS = {
   },
 }
 
-/* Real product output: the original and the clip OpenShorts made from it,
+/* Real product output: the original and the clip ChopShop made from it,
  * side by side and in sync, in one video. Every source is Creative Commons
  * Attribution and the credit line under the block is what the licence asks
  * for. */
@@ -130,9 +130,9 @@ export const demoBlock = (which = 'split', caption) => {
   return `
 <figure class="demo">
   <video src="${d.video}" poster="${d.poster}" autoplay muted loop playsinline preload="none" width="960" height="540"
-    aria-label="Original video next to the vertical clip OpenShorts made from it"></video>
+    aria-label="Original video next to the vertical clip ChopShop made from it"></video>
 </figure>
-<p class="calc-note">Real OpenShorts output, not a mock-up. ${esc(caption || d.caption)} Source: ${d.credit}.</p>`
+<p class="calc-note">Real ChopShop output, not a mock-up. ${esc(caption || d.caption)} Source: ${d.credit}.</p>`
 }
 
 /** Two workflows side by side. Steps marked { you: true } need a human. */
@@ -148,7 +148,7 @@ export const flowCompare = (them, us) => {
 export const verdictCards = (name, pickThem, pickUs) => `
 <div class="verdict">
   <div><strong>Pick ${esc(name)} if</strong><ul>${pickThem.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></div>
-  <div class="us"><strong>Pick OpenShorts if</strong><ul>${pickUs.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></div>
+  <div class="us"><strong>Pick ChopShop if</strong><ul>${pickUs.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></div>
 </div>`
 
 /* --- Cost calculator ------------------------------------------------------

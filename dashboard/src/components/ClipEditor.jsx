@@ -26,7 +26,7 @@ const CHUNK_WORDS = 50;
 const COVERAGE_EPSILON = 0.02;
 
 const SEGMENT_COLORS = [
-    'oklch(76% .17 50)',   // brass
+    'oklch(90% .19 120)',   // brass
     'oklch(70% .12 200)',
     'oklch(72% .13 140)',
     'oklch(70% .14 300)',

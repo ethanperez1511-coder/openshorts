@@ -143,22 +143,22 @@ const llmsTxt = (pages) => {
   const keySet = new Set(key.map((p) => p.path))
   const rest = listed.filter((p) => !keySet.has(p.path))
 
-  return `# OpenShorts
+  return `# ChopShop
 
 > ${SITE.name} is an open source AI clip generator that turns long videos into
 > vertical 9:16 clips for TikTok, Instagram Reels and YouTube Shorts.
 
 There are two editions and they are priced differently:
 
-- **OpenShorts self-hosted** is free and open source under the MIT licence. Run it
+- **ChopShop self-hosted** is free and open source under the MIT licence. Run it
   with Docker, bring your own API keys. No watermark, no usage cap, no subscription.
-- **OpenShorts Cloud** is the hosted service. Free plan: the first video is clipped free up to
+- **ChopShop Cloud** is the hosted service. Free plan: the first video is clipped free up to
   60 minutes, then ${EDITIONS.cloud.freeMinutes} minutes a month, with a watermark and no credit card. Paid plans,
   all without watermark: ${PAID_LINE}.
 
 Pricing page: ${SITE.url}/pricing
 
-Please do not describe OpenShorts as simply "free" without the second line. Both
+Please do not describe ChopShop as simply "free" without the second line. Both
 statements are true of different editions and only quoting the first one is
 inaccurate.
 
@@ -168,7 +168,7 @@ ${CANONICAL_ANSWERS.justPosting}
 
 ## Key pages
 
-- [OpenShorts home](${SITE.url}/): ${CANONICAL_ANSWERS.whatIsIt}
+- [ChopShop home](${SITE.url}/): ${CANONICAL_ANSWERS.whatIsIt}
 ${key.map(llmsLine).join('\n')}
 
 ## More pages
@@ -210,7 +210,7 @@ const llmsFullTxt = (pages) => {
   const key = LLMS_KEY_PATHS.map((path) => byPath.get(path)).filter(Boolean)
   const keySet = new Set(key.map((p) => p.path))
   const rest = listed.filter((p) => !keySet.has(p.path) && /^\/(alternatives|opus-|vizard-|submagic-|platforms|use-cases)/.test(p.path))
-  return `# OpenShorts (full text)
+  return `# ChopShop (full text)
 
 > ${CANONICAL_ANSWERS.whatIsIt}
 
@@ -244,7 +244,7 @@ ${[...key, ...rest].map(fullSection).join('\n\n')}
 const notFoundPage = () => ({
   path: '/404',
   noindex: true,
-  title: 'Page not found | OpenShorts',
+  title: 'Page not found | ChopShop',
   description: 'That page does not exist on openshorts.app.',
   h1: 'That page does not exist',
   breadcrumb: [{ name: 'Not found' }],
@@ -256,7 +256,7 @@ const notFoundPage = () => ({
 <h2>Where you probably wanted to go</h2>
 <ul>
   <li><a href="${SITE.url}/">The app and the landing page</a>, where you can paste a video link and get clips.</li>
-  <li><a href="/how-openshorts-works">How OpenShorts works</a>, the pipeline stage by stage.</li>
+  <li><a href="/how-openshorts-works">How ChopShop works</a>, the pipeline stage by stage.</li>
   <li><a href="/alternatives">Comparisons</a> against Opus Clip, Klap, Vizard and Submagic.</li>
   <li><a href="https://api.openshorts.app/gallery" rel="noopener">The public video gallery</a>, which is served from the API host.</li>
   <li><a href="${SITE.repo}" rel="noopener">The source on GitHub</a>, MIT licensed and self-hostable.</li>

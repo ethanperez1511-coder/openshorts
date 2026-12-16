@@ -24,7 +24,7 @@ const sources = (items) =>
 
 const youtubeAutomation = () => ({
   path: '/youtube-automation',
-  title: 'YouTube Automation for Shorts, Step by Step | OpenShorts',
+  title: 'YouTube Automation for Shorts, Step by Step | ChopShop',
   description:
     'Automate the repetitive part of a real YouTube channel: clip every upload into Shorts, schedule them, or wire it to n8n, the API or Claude over MCP.',
   h1: 'YouTube automation: hand the repetitive work to software, keep the channel yours',
@@ -42,7 +42,7 @@ const youtubeAutomation = () => ({
   },
   tldr: [
     '"YouTube automation" means two different things. One is faceless channels that mass-produce videos from templates; YouTube demonetises that as inauthentic content. The other is taking the repetitive work off a real channel: cutting every long video into Shorts, writing the metadata, scheduling the posts. This page is about the second.',
-    'With OpenShorts there are three ways to automate it: Autopilot in the app (no code), the n8n template (you approve each clip from Telegram), or the REST API and MCP server for your own scripts and for agents like Claude and ChatGPT.',
+    'With ChopShop there are three ways to automate it: Autopilot in the app (no code), the n8n template (you approve each clip from Telegram), or the REST API and MCP server for your own scripts and for agents like Claude and ChatGPT.',
   ],
   body: `
 <h2>What is worth automating on a YouTube channel</h2>
@@ -64,21 +64,21 @@ channel you actually make is not that. Generating the channel is.</p>
 <thead><tr><th>Route</th><th>Who it is for</th><th>You approve each post?</th><th>What you need</th></tr></thead>
 <tbody>
 <tr><td class="os">Autopilot</td><td>Creators who want it done, no setup</td><td>Your choice: autopublish on or off</td><td>A paid plan, your YouTube channel connected</td></tr>
-<tr><td class="os">n8n template</td><td>People who already run n8n</td><td>Yes, from Telegram</td><td>n8n, an OpenShorts API key, a Telegram bot</td></tr>
+<tr><td class="os">n8n template</td><td>People who already run n8n</td><td>Yes, from Telegram</td><td>n8n, an ChopShop API key, a Telegram bot</td></tr>
 <tr><td class="os">API and MCP</td><td>Developers and AI agents</td><td>Whatever your code decides</td><td>An API key, or a claude.ai / ChatGPT connector</td></tr>
 </tbody>
 </table>
 
 <h2>Route 1: Autopilot, no code</h2>
 <ol>
-<li>Sign in to OpenShorts and open the <strong>Autopilot</strong> tab.</li>
+<li>Sign in to ChopShop and open the <strong>Autopilot</strong> tab.</li>
 <li>Connect your YouTube channel.</li>
 <li>Switch Autopilot on, confirm you own the content, and choose how many minutes of each video to clip (10 to 90).</li>
 <li>Optionally switch on autopublish: pick TikTok, Instagram and/or YouTube Shorts, how many clips per video (1 to 5) and the hour to post.</li>
 </ol>
 <figure class="shot">
 <img src="/screens/autopilot-settings.webp" width="920" height="672" loading="eager"
-     alt="The Autopilot settings in OpenShorts: connected channel, Autopilot on with a 10 minute cap, autopublish off.">
+     alt="The Autopilot settings in ChopShop: connected channel, Autopilot on with a 10 minute cap, autopublish off.">
 <figcaption>Autopilot in production, 23 September 2026. Channel name blurred.</figcaption>
 </figure>
 <p>From then on Autopilot looks at your channel about once an hour, starts a
@@ -89,26 +89,26 @@ video a day, only new videos, Shorts skipped) are in the
 <h2>Route 2: the n8n template, with a human in the loop</h2>
 <figure class="shot">
 <img src="/n8n-content-machine-workflow.png" width="950" height="750" loading="lazy"
-     alt="The OpenShorts content machine workflow open in n8n, from the channel trigger to Telegram approval and weekly analytics.">
+     alt="The ChopShop content machine workflow open in n8n, from the channel trigger to Telegram approval and weekly analytics.">
 <figcaption>The importable n8n workflow: watch the channel, clip, approve from Telegram, drip-publish, report weekly.</figcaption>
 </figure>
 <p>If you run n8n, the free <a href="/n8n-youtube-shorts-automation">n8n YouTube
 Shorts template</a> does the same job with one difference that matters: every
 clip reaches your Telegram with Publish and Skip buttons, and nothing goes out
 until you tap Publish. It reads your channel's public RSS feed, so it needs no
-YouTube API key, and a self-hosted OpenShorts works too: change the base URL in
+YouTube API key, and a self-hosted ChopShop works too: change the base URL in
 the workflow.</p>
 
 <h2>Route 3: the API and MCP, for your own code and for agents</h2>
 <p>Everything the app does is one HTTP call away. <code>POST /api/process</code>
-takes a video URL and a <code>webhook_url</code>, and OpenShorts calls you back
+takes a video URL and a <code>webhook_url</code>, and ChopShop calls you back
 once with the finished clips; the details and a working example are on
 <a href="/automate-shorts-api">automate shorts with the API</a>. The same
 pipeline is exposed as an MCP server, so Claude, ChatGPT, Cursor or n8n's agent
 node can clip and publish when you ask them in plain language.</p>
 <figure class="shot">
 <img src="/screens/connect-an-agent.webp" width="684" height="366" loading="lazy"
-     alt="The connect an agent card in the OpenShorts account page, with setup steps for claude.ai and the MCP server URL https://mcp.openshorts.app/mcp.">
+     alt="The connect an agent card in the ChopShop account page, with setup steps for claude.ai and the MCP server URL https://mcp.openshorts.app/mcp.">
 <figcaption>Connecting Claude takes one URL: <code>https://mcp.openshorts.app/mcp</code>. The card also has tabs for ChatGPT, Claude Code, Claude Desktop, Cursor, n8n and curl.</figcaption>
 </figure>
 <p>More on the tools the server exposes on the <a href="/mcp">MCP server page</a>.</p>
@@ -127,26 +127,26 @@ ${faqBlock([
   },
   {
     q: 'Can I automate YouTube Shorts from my long videos?',
-    a: 'Yes. OpenShorts Autopilot clips each new upload on your channel into vertical Shorts with subtitles and can schedule the best ones one a day. The n8n template and the API do the same for people who want to build their own flow.',
+    a: 'Yes. ChopShop Autopilot clips each new upload on your channel into vertical Shorts with subtitles and can schedule the best ones one a day. The n8n template and the API do the same for people who want to build their own flow.',
   },
   {
     q: 'Do I need to code?',
     a: 'No. Autopilot is a switch in the app. The n8n template needs n8n; the API and the MCP server are for developers and AI agents.',
   },
   {
-    q: 'Can an AI agent run my channel with OpenShorts?',
-    a: 'An agent such as Claude or ChatGPT can call OpenShorts over MCP to clip a video, list the clips and publish them. Whether it publishes without asking you is up to how you set it up; the n8n template keeps a human approval step on purpose.',
+    q: 'Can an AI agent run my channel with ChopShop?',
+    a: 'An agent such as Claude or ChatGPT can call ChopShop over MCP to clip a video, list the clips and publish them. Whether it publishes without asking you is up to how you set it up; the n8n template keeps a human approval step on purpose.',
   },
 ])}
 
 ${sources([
   '<a href="https://support.google.com/youtube/answer/1311392" rel="noopener">YouTube channel monetization policies</a> (inauthentic content, renamed from repetitious content on 15 July 2025), checked 23 September 2026.',
-  `Autopilot rules: <code>cloud/autopilot.py</code> in the <a href="${SITE.repo}" rel="noopener">OpenShorts source</a>; plan prices from the OpenShorts billing API, both checked 23 September 2026.`,
+  `Autopilot rules: <code>cloud/autopilot.py</code> in the <a href="${SITE.repo}" rel="noopener">ChopShop source</a>; plan prices from the ChopShop billing API, both checked 23 September 2026.`,
 ])}
 `,
   faq: [
     { q: 'Is YouTube automation allowed?', a: 'Automating chores on a channel you create is fine. YouTube does not monetise inauthentic content: mass-produced, generic or repetitive videos, including AI-generated content from generic templates.' },
-    { q: 'Can I automate YouTube Shorts from my long videos?', a: 'Yes. OpenShorts Autopilot clips each new upload into vertical Shorts with subtitles and can schedule the best ones one a day.' },
+    { q: 'Can I automate YouTube Shorts from my long videos?', a: 'Yes. ChopShop Autopilot clips each new upload into vertical Shorts with subtitles and can schedule the best ones one a day.' },
     { q: 'Do I need to code?', a: 'No. Autopilot is a switch in the app. The n8n template needs n8n; the API and MCP server are for developers and AI agents.' },
   ],
 })
