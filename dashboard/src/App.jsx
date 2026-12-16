@@ -1,6 +1,10 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
-import { Upload, Sparkles, Youtube, Instagram, Share2, ChevronDown, Check, Activity, LayoutDashboard, Settings, Plus, History, X, Terminal, Shield, LayoutGrid, Image, Globe, RotateCcw, Calendar, AlertTriangle, KeyRound, Bot, Users, Smartphone, ExternalLink, Copy, CheckCircle2, Mail, Loader2, Download, Menu, Lock, Rocket } from 'lucide-react';
+import { Upload, Sparkles, Youtube, Instagram, Share2, ChevronDown, Check, Activity, LayoutDashboard, Settings, Plus, History, X, Terminal, Shield, LayoutGrid, Image, Globe, RotateCcw, Calendar, AlertTriangle, KeyRound, Bot, Users, Smartphone, ExternalLink, Copy, CheckCircle2, Mail, Loader2, Download, Menu, Lock, Rocket, Target, SlidersHorizontal, ListOrdered, CalendarDays } from 'lucide-react';
 import KeyInput from './components/KeyInput';
+import CampaignsTab from './components/studio/CampaignsTab';
+import PresetsTab from './components/studio/PresetsTab';
+import BatchTab from './components/studio/BatchTab';
+import ScheduleTab from './components/studio/ScheduleTab';
 import MediaInput from './components/MediaInput';
 import McpConnectCard from './components/McpConnectCard';
 import ResultCard from './components/ResultCard';
@@ -689,6 +693,31 @@ function App() {
       setNoSource(false);
       setProcessingMedia({ type: 'server', payload: `/api/source/${data.job_id}` });
     });
+  };
+
+  // Open a finished job's clips by id (the batch queue's "open clips"): the
+  // self-hosted server still has the job on disk, so its status has them.
+  const openJob = async (id) => {
+    try {
+      const data = await pollJob(id);
+      if (data.status !== 'completed') return;
+      flushClipState();
+      setProjectState(null);
+      setJobId(id);
+      setResults(data.result || null);
+      setLogs(data.logs || ['Opened from the batch queue.']);
+      setLogTimes(data.log_times || [Date.now() / 1000]);
+      setQualityGate(null);
+      setStatus('complete');
+      setActiveTab('dashboard');
+      setNoSource(true);
+      setProcessingMedia(null);
+      sourcePlayable(id).then((ok) => {
+        if (!ok || jobIdRef.current !== id) return;
+        setNoSource(false);
+        setProcessingMedia({ type: 'server', payload: `/api/source/${id}` });
+      });
+    } catch { /* job gone: the batch row shows it as expired */ }
   };
 
   // Apply one subtitle style to every clip of the job, sequentially.
@@ -1450,11 +1479,18 @@ function App() {
   // wraps to two lines in a 5-up bar on a 360px phone.
   const navItems = [
     { id: 'dashboard', ord: '01', icon: LayoutDashboard, label: 'Clip Generator', short: 'clips', primary: true },
+    // ChopShop studio (self-host): campaign work around the clipper.
+    ...(!billingEnabled ? [
+      { id: 'campaigns', ord: 'c1', icon: Target, label: 'Campaigns', short: 'campaigns', primary: true },
+      { id: 'batch', ord: 'c2', icon: ListOrdered, label: 'Batch Queue', short: 'batch' },
+      { id: 'presets', ord: 'c3', icon: SlidersHorizontal, label: 'Presets', short: 'presets' },
+      { id: 'schedule', ord: 'c4', icon: CalendarDays, label: 'Schedule', short: 'schedule' },
+    ] : []),
     // Cloud only: it runs on the managed pipeline and the Upload-Post connection.
     ...(billingEnabled ? [{ id: 'autopilot', ord: '02', icon: Rocket, label: 'Autopilot', short: 'autopilot', isNew: true }] : []),
     { id: 'saasshorts', ord: '03', icon: Sparkles, label: 'AI Shorts', short: 'ai shorts', byok: true, primary: true },
     { id: 'ai-agent', ord: '04', icon: Bot, label: 'AI Agent', short: 'agent', byok: true },
-    { id: 'ugc-gallery', ord: '05', icon: LayoutGrid, label: 'UGC Gallery', short: 'gallery', primary: true },
+    { id: 'ugc-gallery', ord: '05', icon: LayoutGrid, label: 'UGC Gallery', short: 'gallery', primary: billingEnabled },
     { id: 'thumbnails', ord: '06', icon: Image, label: 'YouTube Studio', short: 'studio', primary: true },
     ...(billingEnabled && isSignedIn ? [{ id: 'history', ord: '07', icon: History, label: 'History', short: 'history' }] : []),
     { id: 'settings', ord: '08', icon: Settings, label: 'Settings', short: 'settings' },
@@ -1507,11 +1543,13 @@ function App() {
         </a>
       )}
       <a
-        href="mailto:info@openshorts.app"
+        href="https://github.com/ethanperez1511-coder/openshorts"
+        target="_blank"
+        rel="noopener noreferrer"
         className="flex items-center gap-2 px-3 py-2 text-xs lowercase text-muted hover:text-ink2 transition-colors"
       >
         <Mail size={14} className="shrink-0" />
-        <span className={collapsed ? 'hidden lg:block truncate' : 'truncate'}>info@openshorts.app</span>
+        <span className={collapsed ? 'hidden lg:block truncate' : 'truncate'}>my fork · built in the garage</span>
       </a>
     </>
   );
@@ -1520,11 +1558,14 @@ function App() {
   // entirely — an unlabelled 80px rail ate a fifth of a phone screen.
   const Sidebar = () => (
     <div className="hidden md:flex w-20 lg:w-64 bg-paper2 border-r border-rule flex-col h-full shrink-0 transition-all duration-300">
-      <a href="#app" onClick={() => goToTab('dashboard')} className="p-6 flex items-center gap-3" title="openshorts home">
+      <a href="#app" onClick={() => goToTab('dashboard')} className="p-6 flex items-center gap-3" title="chopshop home">
         <div className="w-8 h-8 bg-paper3 rounded-input flex items-center justify-center shrink-0 overflow-hidden border border-rule">
-          <img src="/logo-openshorts.png" alt="Logo" className="w-full h-full object-cover" />
+          <img src="/logo-chopshop.svg" alt="Logo" className="w-full h-full object-cover" />
         </div>
-        <span className="font-display lowercase text-lg text-ink hidden lg:block">openshorts</span>
+        <span className="hidden lg:flex flex-col items-start leading-none">
+          <span className="font-display lowercase text-lg text-ink">chopshop</span>
+          <span className="tape !text-[9px] !py-0.5 !px-1.5 mt-1.5">garage build</span>
+        </span>
       </a>
 
       <nav className="flex-1 px-4 py-4 space-y-1">
@@ -1578,9 +1619,9 @@ function App() {
         <div className="flex items-center justify-between px-5 h-14 border-b border-rule shrink-0">
           <a href="#app" className="flex items-center gap-2.5" onClick={() => goToTab('dashboard')}>
             <div className="w-7 h-7 bg-paper3 rounded-input overflow-hidden border border-rule shrink-0">
-              <img src="/logo-openshorts.png" alt="" className="w-full h-full object-cover" />
+              <img src="/logo-chopshop.svg" alt="" className="w-full h-full object-cover" />
             </div>
-            <span className="font-display lowercase text-lg text-ink">openshorts</span>
+            <span className="font-display lowercase text-lg text-ink">chopshop</span>
           </a>
           <button
             onClick={() => setNavOpen(false)}
@@ -1688,7 +1729,7 @@ function App() {
               <Menu size={20} />
             </button>
             <span data-tutorial="nav-clips" className="md:hidden font-display lowercase text-base text-ink truncate">
-              {activeNav?.label || 'openshorts'}
+              {activeNav?.label || 'chopshop'}
             </span>
             {status !== 'idle' && (
               <button
@@ -1766,10 +1807,10 @@ function App() {
                 <span className="font-medium text-ink">Required API keys missing.</span>{' '}
                 <span className="text-muted">
                   {!geminiOk && !uploadPostKey
-                    ? 'Set your Gemini and Upload-Post API keys to use OpenShorts.'
+                    ? 'Set your Gemini and Upload-Post API keys to use ChopShop.'
                     : !geminiOk
-                      ? 'Set your Gemini API key to use OpenShorts.'
-                      : 'Set your Upload-Post API key to use OpenShorts.'}
+                      ? 'Set your Gemini API key to use ChopShop.'
+                      : 'Set your Upload-Post API key to use ChopShop.'}
                 </span>
               </div>
             </div>
@@ -2261,6 +2302,19 @@ function App() {
           )} */}
 
           {/* View: Dashboard (Idle) */}
+          {activeTab === 'campaigns' && (
+            <div className="h-full overflow-y-auto custom-scrollbar animate-fade"><CampaignsTab /></div>
+          )}
+          {activeTab === 'batch' && (
+            <div className="h-full overflow-y-auto custom-scrollbar animate-fade"><BatchTab apiKey={apiKey} onOpenJob={openJob} /></div>
+          )}
+          {activeTab === 'presets' && (
+            <div className="h-full overflow-y-auto custom-scrollbar animate-fade"><PresetsTab onUse={() => setActiveTab('dashboard')} /></div>
+          )}
+          {activeTab === 'schedule' && (
+            <div className="h-full overflow-y-auto custom-scrollbar animate-fade"><ScheduleTab /></div>
+          )}
+
           {activeTab === 'dashboard' && status === 'idle' && (
             <div className="h-full overflow-y-auto custom-scrollbar animate-fade">
               <div className="min-h-full flex flex-col items-center justify-center px-4 py-5 sm:p-6">
@@ -2730,7 +2784,7 @@ function App() {
       >
         <div className="space-y-4">
           <p className="text-sm text-muted">
-            OpenShorts needs both a <strong className="text-ink2">Gemini</strong> API key and an <strong className="text-ink2">Upload-Post</strong> API key. Both have free tiers.
+            ChopShop needs both a <strong className="text-ink2">Gemini</strong> API key and an <strong className="text-ink2">Upload-Post</strong> API key. Both have free tiers.
           </p>
 
           {/* Gemini block */}

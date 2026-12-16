@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { useStudio, ACTIVE_PRESET_KEY } from '../lib/studio';
 import { Link2, Upload, FileVideo, X, Info, Loader2, ChevronDown } from 'lucide-react';
 import { track } from '../lib/analytics';
 import { getApiUrl } from '../config';
@@ -68,6 +69,27 @@ export default function MediaInput({ onProcess, isProcessing }) {
         try { return localStorage.getItem('os_layout') || 'auto'; } catch { return 'auto'; }
     });
     const infoRef = useRef(null);
+
+    // ChopShop presets: one pick fills the settings a campaign wants.
+    const [presets] = useStudio('presets');
+    const [presetId, setPresetId] = useState(() => {
+        try { return localStorage.getItem(ACTIVE_PRESET_KEY) || ''; } catch { return ''; }
+    });
+    const activePreset = presets.find((x) => x.id === presetId) || null;
+    useEffect(() => {
+        if (!activePreset) return;
+        setTargetClips(activePreset.targetClips || '');
+        setClipMinSeconds(activePreset.clipMinSeconds || '');
+        setClipMaxSeconds(activePreset.clipMaxSeconds || '');
+        setOutputFormat(activePreset.outputFormat || 'vertical');
+        setLayout(activePreset.layout || 'auto');
+        setAutoHook(activePreset.autoHook !== false);
+        setAutoHookStyle(activePreset.autoHookStyle || 'pill');
+    }, [activePreset]);
+    const pickPreset = (id) => {
+        setPresetId(id);
+        try { id ? localStorage.setItem(ACTIVE_PRESET_KEY, id) : localStorage.removeItem(ACTIVE_PRESET_KEY); } catch { /* ignore */ }
+    };
 
     // Close the compatibility popover on any outside click.
     useEffect(() => {
@@ -305,6 +327,26 @@ export default function MediaInput({ onProcess, isProcessing }) {
                         })}
                     </div>
                 </div>
+
+                {presets.length > 0 && (
+                    <div className="mt-4 flex flex-wrap items-center gap-2">
+                        <span className="tape">preset</span>
+                        <select
+                            value={presetId}
+                            onChange={(e) => pickPreset(e.target.value)}
+                            className="input-field !w-auto flex-1 min-w-[10rem] text-xs py-1.5"
+                            aria-label="campaign preset"
+                        >
+                            <option value="">— none (my own settings) —</option>
+                            {presets.map((p) => <option key={p.id} value={p.id}>{p.name || 'untitled preset'}</option>)}
+                        </select>
+                        {activePreset?.captionTags && (
+                            <span className="w-full text-[11px] text-muted">
+                                remember to add <span className="font-mono text-ink2">{activePreset.captionTags}</span> when you post
+                            </span>
+                        )}
+                    </div>
+                )}
 
                 {/* Advanced generation controls — collapsed by default; blank = AI decides */}
                 <div className="mt-4">
