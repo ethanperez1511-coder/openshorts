@@ -492,6 +492,29 @@ def cut_rate_filter(input_video):
     return ["-vf", f"fps={target.numerator}/{target.denominator}"]
 
 
+def with_edge_fades(audio_args, duration):
+    """Add a short fade-in and a soft fade-out to a clip's audio
+    (``CLIP_AUDIO_FADE=1``; ``CLIP_FADE_OUT_SECONDS``, default 0.5), so a clip
+    never starts on a click or stops on a chopped sound. Chained after the
+    loudness filter when there is one (two -af flags would drop one)."""
+    if os.environ.get("CLIP_AUDIO_FADE", "0") != "1" or duration <= 2.0:
+        return audio_args
+    try:
+        out_d = float(os.environ.get("CLIP_FADE_OUT_SECONDS", "0.5"))
+    except ValueError:
+        out_d = 0.5
+    out_d = max(0.05, min(out_d, duration / 4))
+    fade = (f"afade=t=in:st=0:d=0.03,"
+            f"afade=t=out:st={duration - out_d:.3f}:d={out_d:.3f}")
+    args = list(audio_args)
+    if "-af" in args:
+        i = args.index("-af")
+        args[i + 1] = f"{args[i + 1]},{fade}"
+    else:
+        args = ["-af", fade] + args
+    return args
+
+
 def cut_clip(input_video, clip_temp_path, start, end, clip_number):
     """Cut [start, end] out of the source into ``clip_temp_path``.
 
@@ -512,6 +535,7 @@ def cut_clip(input_video, clip_temp_path, start, end, clip_number):
     """
     encode_args = video_encode_args(INTERMEDIATE)
     rate = cut_rate_filter(input_video)
+    audio_args = with_edge_fades(audio_encode_args(), float(end) - float(start))
     command = [
         'ffmpeg', '-y',
         '-ss', str(start),
@@ -520,7 +544,7 @@ def cut_clip(input_video, clip_temp_path, start, end, clip_number):
         *rate,
         *encode_args,
         *cut_gop_args(),
-        *audio_encode_args(),
+        *audio_args,
         clip_temp_path
     ]
     gpu_command = None
@@ -533,7 +557,7 @@ def cut_clip(input_video, clip_temp_path, start, end, clip_number):
             del gpu_args[i:i + 2]
         gpu_command = ['ffmpeg', '-y', '-hwaccel', 'cuda', '-hwaccel_output_format', 'cuda',
                        '-ss', str(start), '-to', str(end), '-i', input_video,
-                       *rate, *gpu_args, *cut_gop_args(), *audio_encode_args(),
+                       *rate, *gpu_args, *cut_gop_args(), *audio_args,
                        clip_temp_path]
 
     def _run_one(cmd):

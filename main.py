@@ -2318,8 +2318,23 @@ def pro_clip(clip_path, clip, transcript):
 TIGHTEN_FILLERS = {"um", "umm", "uh", "uhh", "uhm", "erm", "er", "ah", "hmm", "mm", "mhm"}
 
 
-def tighten_segments(words, start, end, max_gap=0.45, lead=0.08, tail=0.12,
-                     min_keep=0.25):
+def pad_clip_end(end, words, video_duration):
+    """Let a clip breathe after its last word: up to ``CLIP_END_PADDING``
+    seconds (default 0 = off) more, stopping just before the next word so
+    the padding never catches the start of another sentence."""
+    try:
+        pad = float(os.environ.get("CLIP_END_PADDING", "0") or 0)
+    except ValueError:
+        pad = 0.0
+    if pad <= 0:
+        return end
+    later = [float(w.get("s", 0)) for w in words or [] if float(w.get("s", 0)) >= end - 0.02]
+    limit = (min(later) - 0.1) if later else float(video_duration)
+    return round(max(end, min(end + pad, limit, float(video_duration))), 3)
+
+
+def tighten_segments(words, start, end, max_gap=0.45, lead=0.18, tail=0.18,
+                     min_keep=0.4):
     """Kept stretches (source-absolute) of a clip once its filler words and
     its pauses longer than ``max_gap`` are cut. ``words`` are
     [{'w','s','e'}] sorted by start. The first stretch keeps the clip's own
@@ -2369,6 +2384,38 @@ def tighten_segments(words, start, end, max_gap=0.45, lead=0.08, tail=0.12,
     return segs if removed >= 1.0 else []
 
 
+def crossfade_concat(input_path, segments, out_path, fade):
+    """Join the kept stretches of ``input_path`` (clip-relative seconds) with
+    a ``fade``-second crossfade on the picture and the sound, so a cut reads
+    as one smooth move instead of a jump and a click. One ffmpeg pass."""
+    graph, n = [], len(segments)
+    for i, seg in enumerate(segments):
+        s, e = seg["start"], seg["end"]
+        graph.append(f"[0:v]trim=start={s}:end={e},setpts=PTS-STARTPTS[v{i}]")
+        graph.append(f"[0:a]atrim=start={s}:end={e},asetpts=PTS-STARTPTS[a{i}]")
+    vprev, aprev = "v0", "a0"
+    acc = segments[0]["end"] - segments[0]["start"]
+    for i in range(1, n):
+        offset = acc - fade
+        graph.append(f"[{vprev}][v{i}]xfade=transition=fade:duration={fade}:"
+                     f"offset={offset:.3f}[vx{i}]")
+        graph.append(f"[{aprev}][a{i}]acrossfade=d={fade}:c1=tri:c2=tri[ax{i}]")
+        vprev, aprev = f"vx{i}", f"ax{i}"
+        acc += (segments[i]["end"] - segments[i]["start"]) - fade
+    audio = [a for a in audio_encode_args()]
+    if "-af" in audio:  # the loudness pass already ran on the cut
+        i = audio.index("-af")
+        del audio[i:i + 2]
+    cmd = ["ffmpeg", "-y", "-loglevel", "error", "-i", input_path,
+           "-filter_complex", ";".join(graph),
+           "-map", f"[{vprev}]", "-map", f"[{aprev}]",
+           *video_encode_args(QUALITY_FAST), *audio,
+           *METADATA_SCRUB, "-movflags", "+faststart", out_path]
+    subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL,
+                   stderr=subprocess.PIPE, timeout=1800)
+    return out_path
+
+
 def tighten_clip(clip_path, clip, transcript, start, end):
     """Cut the filler words and dead pauses out of a framed clip
     (``TIGHTEN_PAUSES=1``; ``TIGHTEN_MAX_GAP`` seconds, default 0.45).
@@ -2395,7 +2442,23 @@ def tighten_clip(clip_path, clip, transcript, start, end):
         folder = os.path.dirname(clip_path)
         out_path = os.path.join(
             folder, f"recut_{int(time.time())}_tight_{os.path.basename(clip_path)}")
-        recut.run_cut_concat(clip_path, local, out_path, folder)
+        try:
+            xfade = float(os.environ.get("TIGHTEN_CROSSFADE", "0.1"))
+        except ValueError:
+            xfade = 0.1
+        xfade = max(0.0, min(xfade, 0.3))
+        if xfade > 0:
+            crossfade_concat(clip_path, local, out_path, xfade)
+            # A crossfade overlaps each joined stretch with the one before it
+            # by `xfade`: on the new timeline every stretch after the first
+            # starts that much later in its own source, which is exactly how
+            # the captions and layout ranges have to be read.
+            local = [x if k == 0 else {"start": round(x["start"] + xfade, 3), "end": x["end"]}
+                     for k, x in enumerate(local)]
+            segs = [x if k == 0 else {"start": round(x["start"] + xfade, 3), "end": x["end"]}
+                    for k, x in enumerate(segs)]
+        else:
+            recut.run_cut_concat(clip_path, local, out_path, folder)
         ranges = _layouts.remap(clip.get("layout_ranges"), local)
         _layouts.write(out_path, ranges)
         before, after = end - start, recut.total_duration(segs)
@@ -3323,6 +3386,7 @@ def get_viral_clips(transcript_result, video_duration, viewer_clips=None):
             s["proposed"] = [s.get("start", 0), s.get("end", 0)]
             ns, ne = snap_clip_to_words(s.get("start", 0), s.get("end", 0), words, video_duration,
                                         min_duration=min_secs, max_duration=max_secs)
+            ne = pad_clip_end(ne, words, video_duration)
             s["start"], s["end"] = ns, ne
         deduped = dedupe_overlapping(shorts)
         if len(deduped) < len(shorts):
