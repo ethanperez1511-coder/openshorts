@@ -18,7 +18,9 @@ from jsonfile import write_json_atomic
 
 router = APIRouter()
 
-COLLECTIONS = {"campaigns", "presets", "schedule", "batch"}
+COLLECTIONS = {"campaigns", "presets", "schedule", "batch", "watchers", "watch_state"}
+# Written only by the backend (source_watcher.py); the dashboard just reads it.
+SERVER_ONLY = {"watch_state"}
 MAX_BYTES = 2 * 1024 * 1024
 _lock = threading.Lock()
 
@@ -72,7 +74,14 @@ async def put_collection(name: str, request: Request):
     items = body.get("items") if isinstance(body, dict) else None
     if not isinstance(items, list) or not all(isinstance(i, dict) for i in items):
         raise HTTPException(status_code=400, detail="'items' must be a list of objects")
+    if name in SERVER_ONLY:
+        raise HTTPException(status_code=403, detail="This collection is written by the server")
+    write_items(name, items)
+    return {"ok": True, "count": len(items)}
+
+
+def write_items(name, items):
+    """Replace a collection (used by the PUT route and by source_watcher)."""
     path = _path(name)
     with _lock:
         write_json_atomic(path, {"items": items}, indent=2)
-    return {"ok": True, "count": len(items)}

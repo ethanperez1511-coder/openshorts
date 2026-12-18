@@ -19,7 +19,7 @@ const startOfWeek = (d) => {
 const DAY = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
 
 const blank = (date) => ({
-  id: newId(), date, time: '18:00', platform: 'tiktok', account: '',
+  id: newId(), date, time: '16:00', platform: 'tiktok', account: '',
   campaignId: '', title: '', status: 'planned', postUrl: '', views: '',
 });
 
