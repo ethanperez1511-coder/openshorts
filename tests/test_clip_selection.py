@@ -425,3 +425,87 @@ def test_vision_segments_are_capped_but_still_span_the_whole_source():
 def test_vision_segments_single_budget_watches_the_opening():
     # A one-stretch budget can only see `seg` of a long source: take the start.
     assert vision_segments(8 * 3600, 2400, 1) == [(0.0, 2400.0)]
+
+
+class TestClipEndsOnAFinishedThought:
+    """A clip that stops mid-sentence is a defect; the length limit is only a
+    preference. Measured on a real 26-clip job: 13 ended unfinished."""
+
+    def _talk(self, text, start=0.0, step=0.5):
+        return [_word(w, start + i * step, start + i * step + step) for i, w in enumerate(text.split())]
+
+    def test_end_moves_forward_to_the_full_stop(self):
+        words = self._talk("one two three four five six. seven eight nine ten. eleven twelve "
+                           + "x " * 40)
+        start, end = snap_clip_to_words(0.0, 4.2, words, 60.0, min_duration=1.0)
+        assert 4.99 <= end <= 5.01  # after "ten.", not after "nine"
+
+    def test_end_falls_back_to_the_last_full_stop_when_none_is_ahead(self):
+        words = self._talk("a b c d e f g h. " + " ".join(["x"] * 60))
+        # no sentence end within reach ahead of word 11: the one behind wins
+        start, end = snap_clip_to_words(0.0, 5.6, words, 60.0, min_duration=2.0)
+        assert 3.99 <= end <= 4.01
+
+    def test_grace_lets_a_sentence_finish_past_the_maximum(self):
+        words = self._talk(" ".join(["w"] * 22) + " end. more words here " + "x " * 40)
+        hard = snap_clip_to_words(0.0, 9.9, words, 60.0, min_duration=2.0, max_duration=10.0)
+        soft = snap_clip_to_words(0.0, 9.9, words, 60.0, min_duration=2.0, max_duration=10.0,
+                                  end_grace=3.0)
+        assert hard[1] - hard[0] <= 10.0
+        assert 11.49 <= soft[1] <= 11.51  # "end." closes at 11.5
+
+    def test_repair_never_cuts_into_the_next_word(self):
+        words = self._talk("a b c d. e f g h i j k l m n o p q r s t u v w x y z")
+        start, end = snap_clip_to_words(0.0, 12.0, words, 60.0, min_duration=1.0, max_duration=3.0)
+        assert end <= 2.0 + 1e-6  # "d." ends at 2.0 and "e" starts there
+
+
+class TestClipStartsOnASentence:
+    def _talk(self, text, step=0.5):
+        return [_word(w, i * step, i * step + step) for i, w in enumerate(text.split())]
+
+    def test_a_dangling_tail_of_the_last_sentence_is_dropped(self):
+        words = self._talk("and so more money. It is a good business and it pays well. "
+                           + "x " * 60)
+        start, _ = snap_clip_to_words(1.0, 20.0, words, 60.0, min_duration=5.0)
+        assert 1.99 <= start <= 2.01  # on "It", not on "more"
+
+    def test_a_start_already_on_a_sentence_stays(self):
+        words = self._talk("Done. Now this is the start of it all. " + "x " * 60)
+        start, _ = snap_clip_to_words(0.5, 20.0, words, 60.0, min_duration=5.0)
+        assert 0.49 <= start <= 0.51
+
+
+
+class TestEndKinds:
+    def _w(self, spec):
+        """'word:gap' pairs -> words 0.3 s long with that gap after each."""
+        out, t = [], 0.0
+        for item in spec.split():
+            word, gap = item.rsplit(":", 1)
+            out.append({"w": word, "s": t, "e": t + 0.3})
+            t += 0.3 + float(gap)
+        return out
+
+    def test_kinds_in_order_of_trust(self):
+        from clip_selection import end_kind
+        w = self._w("money.:0.6 then:0 money.:0.05 At:0 the:1.3 Rico:1.3 you,:1.0 car:0.3 "
+                    "So:0 life.:0.3 x:0 powered:0.9 Vehicle:0")
+        assert end_kind(0, w) == "sentence_breath"
+        assert end_kind(2, w) == "run_on"          # the next word starts inside the cut
+        assert end_kind(4, w) is None              # "the [pause]" is mid-sentence
+        assert end_kind(5, w) == "pause"
+        assert end_kind(6, w) == "comma_pause"
+        assert end_kind(7, w) == "opener"          # "car [stop] So ..."
+        assert end_kind(9, w) == "sentence"
+        assert end_kind(11, w) is None             # "gas powered [0.9 s] vehicle"
+
+    def test_a_long_payoff_is_kept_not_cut_back(self):
+        # the model ran past a short sentence into the payoff, which ends on a
+        # comma and a long pause: forward to it, not back to the short sentence
+        words = self._w("x:0 " * 40 + "it.:0.2 Your:0 personality:0 is:0 your:0 superpower,:0.5 "
+                        "so:0 live:0 life:0 as:0 you,:1.0 and:0 " + "x:0 " * 30)
+        payoff = [w for w in words if w["w"] == "you,"][0]["e"]
+        start, end = snap_clip_to_words(0.0, payoff - 0.5, words, 200.0, min_duration=5.0,
+                                        max_duration=30.0, end_grace=8.0)
+        assert abs(end - payoff) < 0.5

@@ -6,3 +6,8 @@ The OpenShorts core application is licensed under the MIT License (see LICENSE).
 EXCEPTION: All content that resides under the "cloud/" directory of this
 repository is licensed under the license defined in "cloud/LICENSE"
 (the OpenShorts Commercial License), not under the MIT License.
+
+edit_assets/voice_encoder.npz holds the weights of Resemblyzer's pretrained
+speaker encoder (https://github.com/resemble-ai/Resemblyzer), converted to
+numpy arrays. Licensed under the Apache License 2.0, see
+edit_assets/VOICE_ENCODER_LICENSE.txt.

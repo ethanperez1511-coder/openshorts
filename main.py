@@ -53,6 +53,7 @@ from ffmpeg_utils import (video_encode_args, audio_encode_args, cut_clip, QUALIT
 from dotenv import load_dotenv
 import json
 from jsonfile import write_json_atomic
+import paper_edit
 
 import warnings
 warnings.filterwarnings("ignore", category=UserWarning, module='google.protobuf')
@@ -2318,6 +2319,19 @@ def pro_clip(clip_path, clip, transcript):
 TIGHTEN_FILLERS = {"um", "umm", "uh", "uhh", "uhm", "erm", "er", "ah", "hmm", "mm", "mhm"}
 
 
+def _packaging_call(prompt, schema):
+    """One structured model call for the quality gate's title check, through
+    the same client and retries as the clip picker. None without a key."""
+    api_key = os.getenv("GEMINI_API_KEY")
+    if not api_key and not llm_backend.active():
+        return None
+    client = None if llm_backend.active() else genai.Client(api_key=api_key)
+    model = llm_backend.model_name() if llm_backend.active() else (
+        os.environ.get("GEMINI_MODEL") or 'gemini-3.1-flash-lite')
+    parsed, _cost = _model_stage_call(client, model, prompt, schema)
+    return parsed
+
+
 def pad_clip_end(end, words, video_duration):
     """Let a clip breathe after its last word: up to ``CLIP_END_PADDING``
     seconds (default 0 = off) more, stopping just before the next word so
@@ -2329,7 +2343,9 @@ def pad_clip_end(end, words, video_duration):
     if pad <= 0:
         return end
     later = [float(w.get("s", 0)) for w in words or [] if float(w.get("s", 0)) >= end - 0.02]
-    limit = (min(later) - 0.1) if later else float(video_duration)
+    # Transcribed word starts run late: the next word is audible ~0.2 s before
+    # its timestamp, so the padding stops well short of it.
+    limit = (min(later) - 0.25) if later else float(video_duration)
     return round(max(end, min(end + pad, limit, float(video_duration))), 3)
 
 
@@ -2384,90 +2400,356 @@ def tighten_segments(words, start, end, max_gap=0.45, lead=0.18, tail=0.18,
     return segs if removed >= 1.0 else []
 
 
-def crossfade_concat(input_path, segments, out_path, fade):
-    """Join the kept stretches of ``input_path`` (clip-relative seconds) with
-    a ``fade``-second crossfade on the picture and the sound, so a cut reads
-    as one smooth move instead of a jump and a click. One ffmpeg pass."""
-    graph, n = [], len(segments)
-    for i, seg in enumerate(segments):
-        s, e = seg["start"], seg["end"]
-        graph.append(f"[0:v]trim=start={s}:end={e},setpts=PTS-STARTPTS[v{i}]")
-        graph.append(f"[0:a]atrim=start={s}:end={e},asetpts=PTS-STARTPTS[a{i}]")
-    vprev, aprev = "v0", "a0"
-    acc = segments[0]["end"] - segments[0]["start"]
-    for i in range(1, n):
-        offset = acc - fade
-        graph.append(f"[{vprev}][v{i}]xfade=transition=fade:duration={fade}:"
-                     f"offset={offset:.3f}[vx{i}]")
-        graph.append(f"[{aprev}][a{i}]acrossfade=d={fade}:c1=tri:c2=tri[ax{i}]")
-        vprev, aprev = f"vx{i}", f"ax{i}"
-        acc += (segments[i]["end"] - segments[i]["start"]) - fade
-    audio = [a for a in audio_encode_args()]
-    if "-af" in audio:  # the loudness pass already ran on the cut
-        i = audio.index("-af")
-        del audio[i:i + 2]
-    cmd = ["ffmpeg", "-y", "-loglevel", "error", "-i", input_path,
-           "-filter_complex", ";".join(graph),
-           "-map", f"[{vprev}]", "-map", f"[{aprev}]",
-           *video_encode_args(QUALITY_FAST), *audio,
-           *METADATA_SCRUB, "-movflags", "+faststart", out_path]
-    subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL,
-                   stderr=subprocess.PIPE, timeout=1800)
+def _video_info(path):
+    """(width, height, frame rate as an ffmpeg rational string) of a file."""
+    out = subprocess.run(
+        ["ffprobe", "-v", "error", "-select_streams", "v:0",
+         "-show_entries", "stream=width,height,r_frame_rate", "-of", "csv=p=0:s=x", path],
+        capture_output=True, text=True, timeout=60).stdout.strip()
+    w, h, rate = (out.split("x") + ["30/1"])[:3]
+    return int(w), int(h), (rate.strip() or "30/1")
+
+
+def crossfade_concat(input_path, segments, out_path, fade, joins=None, zooms=None):
+    """Join stretches of ``input_path`` (clip-relative seconds) in one ffmpeg
+    pass: ``joins[k]`` "fade" (a crossfade of picture and sound over a removed
+    pause) or "cut" (a hard cut), ``zooms[k]`` how tight stretch k is framed.
+    The frame-exact join lives in viral_edit.render; this is its plain form."""
+    import viral_edit
+    n = len(segments)
+    info = _video_info(input_path)
+    viral_edit.render(input_path, out_path, viral_edit.on_frame_grid(segments, info[2]),
+                      joins or (["fade"] * n), zooms or ([1.0] * n),
+                      viral_edit.fade_on_grid(fade, info[2]), info,
+                      video_encode_args(QUALITY_FAST), audio_encode_args(), METADATA_SCRUB,
+                      plain=True)
     return out_path
 
 
-def tighten_clip(clip_path, clip, transcript, start, end):
-    """Cut the filler words and dead pauses out of a framed clip
-    (``TIGHTEN_PAUSES=1``; ``TIGHTEN_MAX_GAP`` seconds, default 0.45).
+def _env_on(name, default="0"):
+    return os.environ.get(name, default).strip() == "1"
 
-    Same contract as pro_clip: returns (tightened clean path, clip-relative
+
+def _env_float(name, default):
+    try:
+        return float(os.environ.get(name, "") or default)
+    except ValueError:
+        return float(default)
+
+
+def teaser_span(clip, words, start, end):
+    """The flash-forward: the clip's strongest 1.5-4.5 s line, which the
+    model names (teaser_start/teaser_end), snapped onto whole words. None when
+    the model gave none, it is not inside the clip, or the clip already opens
+    on it (a teaser of the first seconds would just repeat them)."""
+    try:
+        ts, te = float(clip.get("teaser_start")), float(clip.get("teaser_end"))
+    except (TypeError, ValueError):
+        return None
+    if not (start <= ts < te <= end) or ts - start < 4.0:
+        return None
+    inside = [w for w in words if w["s"] >= ts - 0.25 and w["e"] <= te + 0.6]
+    if not inside:
+        return None
+    s = max(start, inside[0]["s"] - 0.06)
+    e = min(end, inside[-1]["e"] + 0.15)
+    if not (1.5 <= e - s <= 4.5):
+        return None
+    return {"start": round(s, 3), "end": round(e, 3)}
+
+
+def edit_transcript(transcript, segs):
+    """recut.virtual_transcript for an edit, minus the slivers: a word that a
+    cut only grazes (the first 5 ms of the next sentence at the end of a
+    stretch) is not heard, so it must not be captioned either."""
+    import recut
+    virtual = recut.virtual_transcript(transcript, segs)
+    words = recut.transcript_words(transcript)
+    for seg, out in zip(segs, virtual["segments"]):
+        heard = set()
+        for w in words:
+            if w["e"] <= seg["start"] or w["s"] >= seg["end"]:
+                continue
+            inside = min(w["e"], seg["end"]) - max(w["s"], seg["start"])
+            if inside >= min(0.12, 0.5 * max(w["e"] - w["s"], 0.01)):
+                heard.add(round(max(0.0, w["s"] - seg["start"]), 3))
+        kept = [vw for vw in out["words"]
+                if round(vw["start"] - out["start"], 3) in heard]
+        out["words"] = kept
+        out["text"] = "".join(vw["word"] for vw in kept).strip()
+    return virtual
+
+
+def aura_span(clip, words, start, end):
+    """The moment the ending replays in slow motion, clip-relative (s, e): the
+    main person landing a line, which the model names (aura_start/aura_end),
+    moved onto the end of a word so the replay stops as the line does. None
+    when the model gave none or it is not inside the clip."""
+    try:
+        a0, a1 = float(clip.get("aura_start")), float(clip.get("aura_end"))
+    except (TypeError, ValueError):
+        return None
+    if not (start <= a0 < a1 <= end + 0.5) or a1 - a0 > 8.0:
+        return None
+    ends_near = [w["e"] for w in words if abs(w["e"] - a1) <= 0.6]
+    if ends_near:
+        a1 = min(ends_near, key=lambda e: abs(e - a1)) + 0.15
+    a1 = min(a1, end)
+    return (round(max(0.0, a0 - start), 3), round(a1 - start, 3))
+
+
+def voiced_words(transcript, start, end):
+    """[{'w','s','e','spk'}] of the words inside start-end, by start time."""
+    out = []
+    for seg in (transcript or {}).get("segments", []):
+        for w in seg.get("words", []) or []:
+            try:
+                s, e = float(w["start"]), float(w["end"])
+            except (KeyError, TypeError, ValueError):
+                continue
+            if e > start and s < end:
+                out.append({"w": str(w.get("word", "")).strip(), "s": s, "e": e,
+                            "spk": w.get("speaker")})
+    out.sort(key=lambda w: w["s"])
+    return out
+
+
+def main_voice_lines(transcript, start, end, least=1.2):
+    """The stretches of the clip where the main person talks without a break,
+    clip-relative (s, e), last first: what the slow-motion ending may replay.
+    [] when the voices are unknown."""
+    import speakers
+    main = speakers.main_speaker(transcript)
+    if not main:
+        return []
+    runs, cur = [], []
+    for w in voiced_words(transcript, start, end):
+        if w["spk"] == main and (not cur or w["s"] - cur[-1]["e"] < 0.5):
+            cur.append(w)
+            continue
+        if cur:
+            runs.append(cur)
+        cur = [w] if w["spk"] == main else []
+    if cur:
+        runs.append(cur)
+    out = []
+    for run in runs:
+        s, e = run[0]["s"], min(end, run[-1]["e"] + 0.15)
+        if e - s >= least:
+            out.append((round(s - start, 3), round(e - start, 3)))
+    return out[::-1]
+
+
+def said_by_main(transcript, span, start):
+    """True unless the voices are known and someone else says most of the
+    clip-relative ``span``."""
+    import speakers
+    main = speakers.main_speaker(transcript)
+    if not main or not span:
+        return True
+    inside = [w for w in voiced_words(transcript, start + span[0], start + span[1])]
+    if not inside:
+        return True
+    talk = sum(w["e"] - w["s"] for w in inside)
+    mine = sum(w["e"] - w["s"] for w in inside if w["spk"] == main)
+    return mine >= 0.6 * talk
+
+
+def pick_aura(clip, transcript, words, start, end, layout_ranges, want):
+    """The stretch the ending replays (viral_edit.aura_source), the main
+    person's: the model's named moment when the main person says it, else the
+    latest line of theirs that sits inside one face-framed shot, else the
+    clip's last moment when nobody can tell the voices apart."""
+    import speakers
+    import viral_edit
+    named = aura_span(clip, words, start, end)
+    tries = ([named] if named and said_by_main(transcript, named, start) else [])
+    tries += main_voice_lines(transcript, start, end)
+    for span in tries:
+        got = viral_edit.aura_source(end - start, layout_ranges, want=want, prefer=span,
+                                     fallback=False)
+        if got:
+            return got
+    if speakers.main_speaker(transcript):
+        return None  # the clip's last moment may be the interviewer: no replay
+    return viral_edit.aura_source(end - start, layout_ranges, want=want)
+
+
+def split_long_shots(segs, words, max_shot):
+    """Split any stretch longer than ``max_shot`` seconds at a word boundary
+    near each step (the widest gap there, so a breath is preferred to the
+    middle of a phrase), so the picture can change (a punch-in) every few
+    seconds without cutting a word. Returns (stretches, join kind of each)."""
+    out, joins = [], []
+    for seg in segs:
+        pieces, cur = [], dict(seg)
+        while cur["end"] - cur["start"] > max_shot * 1.4:
+            target = cur["start"] + max_shot
+            lo, hi = cur["start"] + max_shot * 0.6, cur["start"] + max_shot * 1.4
+            # Whisper's words usually touch (no gap at all), and a hard cut
+            # between two words is fine: any boundary will do.
+            gaps = [(max(0.0, b["s"] - a["e"]), (a["e"] + b["s"]) / 2)
+                    for a, b in zip(words, words[1:])
+                    if lo <= a["e"] and b["s"] <= hi and b["s"] < cur["end"] - 1.0]
+            if not gaps:
+                break
+            # widest gap, ties to the one closest to the target
+            _, cut = max(gaps, key=lambda g: (round(g[0], 1), -abs(g[1] - target)))
+            pieces.append({"start": cur["start"], "end": round(cut, 3)})
+            cur = {"start": round(cut, 3), "end": cur["end"]}
+        pieces.append(cur)
+        for k, p in enumerate(pieces):
+            out.append(p)
+            joins.append("fade" if k == 0 else "cut")
+    return out, joins
+
+
+def clip_in_sync(path, label=""):
+    """True when a rendered clip's picture and sound line up (same length, no
+    hole in the picture). A clip that fails this is never delivered: a talking
+    head whose lips, captions and voice disagree is worse than no clip."""
+    try:
+        import viral_edit
+        report = viral_edit.sync_report(path)
+    except Exception as e:  # a probe problem is not a verdict on the clip
+        print(f"   ℹ️ Sync check unavailable ({type(e).__name__}: {e})")
+        return True
+    if not report["ok"]:
+        print(f"   🚫 {label or os.path.basename(path)} is out of sync: picture "
+              f"{report['video']}s, sound {report['audio']}s, longest hole {report['gap']}s")
+    return report["ok"]
+
+
+def tighten_clip(clip_path, clip, transcript, start, end):
+    """The edit of a framed clip, each part behind its own switch:
+    - TIGHTEN_PAUSES=1: cut filler words and pauses over TIGHTEN_MAX_GAP s,
+      joined with a TIGHTEN_CROSSFADE s blend;
+    - FLASH_HOOK=1: open on the clip's strongest line (the model's teaser),
+      then play the clip from its start;
+    - EDIT_PUNCH_IN=1: alternate the framing (EDIT_PUNCH_SCALE) on every cut
+      and every SHOT_MAX_SECONDS of continuous speech. Never on a stacked
+      (split) or screencast layout, where a zoom would crop a person or the
+      screen. (Not ``PUNCH_IN``: that name belongs to punch_in.py.)
+    - EDIT_STYLE=1: music under the voice that drops on a slow-motion, graded
+      replay of the last moment, with impact sounds (viral_edit.py).
+
+    Same contract as pro_clip: returns (edited clean path, clip-relative
     transcript, 0.0, duration, layout ranges on the new timeline), or None.
     The canonical reframe stays untouched, so the editor still starts from
     the full clip. Any failure ships the clip as it is."""
-    if os.environ.get("TIGHTEN_PAUSES", "0") != "1":
+    want_cut, want_hook, want_zoom, want_style = (
+        _env_on("TIGHTEN_PAUSES"), _env_on("FLASH_HOOK"),
+        _env_on("EDIT_PUNCH_IN"), _env_on("EDIT_STYLE"))
+    if not (want_cut or want_hook or want_zoom or want_style):
         return None
     try:
         import recut
         import layout_ranges as _layouts
-        try:
-            max_gap = float(os.environ.get("TIGHTEN_MAX_GAP", "0.45"))
-        except ValueError:
-            max_gap = 0.45
-        segs = tighten_segments(recut.transcript_words(transcript), start, end,
-                                max_gap=max_gap)
+        import viral_edit
+        words = recut.transcript_words(transcript)
+        segs = []
+        if want_cut:
+            segs = tighten_segments(words, start, end, max_gap=_env_float("TIGHTEN_MAX_GAP", 0.45))
+        cut_any = bool(segs)
         if not segs:
+            segs = [{"start": round(start, 3), "end": round(end, 3)}]
+
+        teaser = teaser_span(clip, words, start, end) if want_hook else None
+
+        source_ranges = _layouts.normalise(clip.get("layout_ranges"))
+        layouts = {r.get("layout") for r in source_ranges}
+        # Only a face-tracked shot takes a punch-in: a stacked split, a wide or
+        # blurred-background frame, a screencast or an inset would crop what matters.
+        zoom_ok = want_zoom and layouts <= {"track"}
+        if zoom_ok:
+            segs, joins = split_long_shots(segs, words, _env_float("SHOT_MAX_SECONDS", 5.0))
+        else:
+            joins = ["fade"] * len(segs)
+
+        # With an ending to cut to, the speech hands over a beat after its last
+        # word instead of sitting through the clip's closing second of air.
+        aura = None
+        if want_style and viral_edit._on("EDIT_AURA"):
+            aura = pick_aura(clip, transcript, words, start, end, source_ranges,
+                             want=_env_float("EDIT_AURA_SOURCE_SECONDS", 1.8))
+        if aura:
+            spoken = [w["e"] for w in words if start < w["e"] <= end]
+            if spoken:
+                segs[-1] = {"start": segs[-1]["start"],
+                            "end": round(max(segs[-1]["start"] + 0.4,
+                                             min(end, max(spoken) + 0.35)), 3)}
+
+        if teaser:
+            segs = [teaser] + segs
+            joins = ["fade"] + ["cut"] + joins[1:]  # hard cut out of the teaser
+
+        scale = max(1.0, min(_env_float("EDIT_PUNCH_SCALE", 1.12), 1.3))
+        zooms = [1.0] * len(segs)
+        if zoom_ok:
+            # The teaser comes in tight; the clip then opens wide and
+            # alternates, so every cut changes the framing.
+            lead = 1 if teaser else 0
+            zooms = [(scale if (k - lead) % 2 else 1.0) for k in range(len(segs))]
+            if teaser:
+                zooms[0] = scale
+
+        changed = cut_any or teaser or want_style or (zoom_ok and len(segs) > 1)
+        if not changed:
             return None
-        local = [{"start": round(x["start"] - start, 3),
-                  "end": round(x["end"] - start, 3)} for x in segs]
+
+        info = _video_info(clip_path)
+        fade = viral_edit.fade_on_grid(
+            max(0.0, min(_env_float("TIGHTEN_CROSSFADE", 0.1), 0.3)), info[2])
+        # Every cut lands on a frame of the clip: picture and sound of each
+        # stretch are then exactly the same length (viral_edit.on_frame_grid).
+        local = viral_edit.on_frame_grid(
+            [{"start": x["start"] - start, "end": x["end"] - start} for x in segs], info[2])
         folder = os.path.dirname(clip_path)
         out_path = os.path.join(
             folder, f"recut_{int(time.time())}_tight_{os.path.basename(clip_path)}")
-        try:
-            xfade = float(os.environ.get("TIGHTEN_CROSSFADE", "0.1"))
-        except ValueError:
-            xfade = 0.1
-        xfade = max(0.0, min(xfade, 0.3))
-        if xfade > 0:
-            crossfade_concat(clip_path, local, out_path, xfade)
-            # A crossfade overlaps each joined stretch with the one before it
-            # by `xfade`: on the new timeline every stretch after the first
-            # starts that much later in its own source, which is exactly how
-            # the captions and layout ranges have to be read.
-            local = [x if k == 0 else {"start": round(x["start"] + xfade, 3), "end": x["end"]}
-                     for k, x in enumerate(local)]
-            segs = [x if k == 0 else {"start": round(x["start"] + xfade, 3), "end": x["end"]}
-                    for k, x in enumerate(segs)]
-        else:
-            recut.run_cut_concat(clip_path, local, out_path, folder)
+        encode = (video_encode_args(QUALITY_FAST), audio_encode_args(), METADATA_SCRUB)
+        style = None
+        if want_style:
+            try:
+                style = viral_edit.render(
+                    clip_path, out_path, local, joins, zooms, fade, info, *encode,
+                    key=f"{os.path.basename(clip_path)}:{start:.2f}",
+                    layout_ranges=source_ranges, teaser=bool(teaser), aura=aura)
+            except Exception as e:
+                print(f"   ℹ️ Music/ending edit failed ({type(e).__name__}: {e}) — plain edit instead.")
+        plain = style or viral_edit.render(clip_path, out_path, local, joins, zooms, fade,
+                                           info, *encode, plain=True)
+        if not clip_in_sync(out_path, "the edit"):
+            raise RuntimeError("edited clip failed the sync check")
+        # A crossfade overlaps a stretch with the one before it: on the new
+        # timeline that stretch starts that much later in its own source,
+        # which is how the captions and layout ranges have to be read.
+        local = [{"start": round(x["start"] + lap, 5), "end": x["end"]}
+                 for x, lap in zip(local, plain["overlaps"])]
+        segs = [{"start": round(start + x["start"], 3), "end": round(start + x["end"], 3)}
+                for x in local]
         ranges = _layouts.remap(clip.get("layout_ranges"), local)
-        _layouts.write(out_path, ranges)
-        before, after = end - start, recut.total_duration(segs)
-        clip["tightened"] = {"segments": segs, "seconds_removed": round(before - after, 2)}
-        print(f"   ✂️ Tightened: {before:.1f}s -> {after:.1f}s "
-              f"({len(segs)} stretch(es), fillers and pauses cut)")
-        return (out_path, recut.virtual_transcript(transcript, segs), 0.0, after, ranges)
+        after = plain["body"]  # where the speech ends, to the frame
+        duration = after
+        if style and style["duration"] > after:
+            # The ending has no words: it is one more face-framed stretch.
+            ranges.append({"start": round(after, 3), "end": style["duration"], "layout": "track"})
+            duration = style["duration"]
+        # write() takes (start, end, layout[, content]) tuples, not remap's dicts.
+        _layouts.write(out_path, [(r["start"], r["end"], r["layout"], r.get("content"))
+                                  for r in ranges])
+        before = end - start
+        clip["tightened"] = {"segments": segs, "seconds_removed": round(before - after, 2),
+                             "teaser": bool(teaser), "punch_ins": zoom_ok,
+                             "style": style}
+        print(f"   ✂️ Edit: {before:.1f}s -> {duration:.1f}s, {len(segs)} shot(s)"
+              f"{', flash-forward hook' if teaser else ''}{', punch-ins' if zoom_ok else ''}"
+              f"{', music' if style and style['music'] else ''}"
+              f"{', slow-motion ending' if style and style['aura'] else ''}")
+        # Captions cover the speech only (``after``): the ending has no words.
+        return (out_path, edit_transcript(transcript, segs), 0.0, after, ranges)
     except Exception as e:
-        print(f"   ℹ️ Tighten skipped ({type(e).__name__}: {e}) — clip ships as it is.")
+        print(f"   ℹ️ Edit skipped ({type(e).__name__}: {e}) — clip ships as it is.")
         return None
 
 
@@ -3251,7 +3533,10 @@ def get_viral_clips(transcript_result, video_duration, viewer_clips=None):
     words = []
     for segment in transcript_result['segments']:
         for word in segment.get('words', []):
-            words.append({'w': word['word'], 's': word['start'], 'e': word['end']})
+            words.append({'w': word['word'], 's': word['start'], 'e': word['end'],
+                          'spk': word.get('speaker')})
+    import speakers as _speakers
+    main_voice = _speakers.main_speaker(transcript_result)
 
     try:
         # Scoring windows must be able to CONTAIN a max-length clip (the detail
@@ -3385,7 +3670,9 @@ def get_viral_clips(transcript_result, video_duration, viewer_clips=None):
             # 0.4-0.5 s on 8 talks, 21-sep-2026, so the snap reaches it).
             s["proposed"] = [s.get("start", 0), s.get("end", 0)]
             ns, ne = snap_clip_to_words(s.get("start", 0), s.get("end", 0), words, video_duration,
-                                        min_duration=min_secs, max_duration=max_secs)
+                                        min_duration=min_secs, max_duration=max_secs,
+                                        end_grace=_env_float("CLIP_END_GRACE_SECONDS", 0),
+                                        main_speaker=main_voice)
             ne = pad_clip_end(ne, words, video_duration)
             s["start"], s["end"] = ns, ne
         deduped = dedupe_overlapping(shorts)
@@ -3694,6 +3981,10 @@ if __name__ == '__main__':
     if args.fetch_windows:
         sys.exit(fetch_windows_for_worker(args.url, args.output))
     output_format = args.format
+    # Plan first (PAPER_EDIT=1): ask for several times the clips that will be
+    # rendered, before anything (the early pick during the download included)
+    # reads the targets. The review keeps the ones worth a render.
+    paper_top_n = paper_edit.widen_targets() if paper_edit.wanted() and not args.skip_analysis else None
 
     script_start_time = time.time()
 
@@ -4049,6 +4340,20 @@ if __name__ == '__main__':
                 save_transcript_checkpoint(output_dir, transcript, input_video, duration)
             except NoAudioError as e:
                 print(f"🔇 {e} — switching to visual analysis.")
+        if transcript is not None and not transcript.get("speakers"):
+            # Who is talking, word by word (speakers.py): the edit ends clips
+            # on the main person and replays the main person, never the
+            # interviewer. Best effort: unlabelled means "one voice".
+            try:
+                import speakers
+                t0 = time.time()
+                found = speakers.label_transcript(transcript, input_video)
+                if found:
+                    print(f"🗣️ {found['count']} voice(s); main speaker {found['main']} "
+                          f"({time.time() - t0:.0f}s): {found['seconds']}")
+                    save_transcript_checkpoint(output_dir, transcript, input_video, duration)
+            except Exception as e:
+                print(f"   ℹ️ Speaker labels skipped ({type(e).__name__}: {e})")
         if transcript is not None and args.url and not transcript_from_cache:
             # Kept only when this job's source is the cached file, uncut.
             import source_cache
@@ -4139,9 +4444,20 @@ if __name__ == '__main__':
             clips_data['output_format'] = output_format
             if source_subtitle_band:
                 clips_data['source_subtitle_band'] = source_subtitle_band
+            # Quality gate, before anything renders: titles and hooks true to
+            # each clip's own words, campaign hashtags present (qa.py).
+            import qa
+            qa.fix_packaging(clips_data.get('shorts') or [], transcript,
+                             call=_packaging_call if transcript is not None else None)
             metadata_file = os.path.join(output_dir, f"{video_title}_metadata.json")
             write_json_atomic(metadata_file, clips_data, indent=2)
             print(f"   Saved metadata to {metadata_file}")
+            if paper_edit.wanted() and clips_data.get('shorts'):
+                # Nothing renders until the plans are reviewed (paper_edit.py).
+                clips_data['shorts'] = paper_edit.review(
+                    output_dir, clips_data, transcript,
+                    paper_top_n or paper_edit._int_env("PAPER_EDIT_TOP_N", 6))
+                write_json_atomic(metadata_file, clips_data, indent=2)
 
             # 5. Process clips in parallel: each worker cuts + renders one
             # clip. Renders are mostly ffmpeg subprocesses (parallelize well);
@@ -4166,11 +4482,18 @@ if __name__ == '__main__':
                     located = light_windows.locate(start, end) if light_windows else None
                     if light_windows is not None and located is None:
                         raise RuntimeError(f"clip {start}-{end}s is outside the fetched windows")
+                    # The fade-out only covers the quiet after the last word.
+                    spoken = [float(w["end"]) for seg in (transcript or {}).get("segments", [])
+                              for w in seg.get("words", []) or []
+                              if start < float(w.get("end", 0)) <= end + 0.01]
+                    fade_out = max(0.05, end - max(spoken) - 0.02) if spoken else None
                     if located:
                         win_path, win_start = located
-                        cut_clip(win_path, clip_temp_path, start - win_start, end - win_start, i + 1)
+                        cut_clip(win_path, clip_temp_path, start - win_start, end - win_start, i + 1,
+                                 fade_out=fade_out)
                     else:
-                        cut_clip(input_video, clip_temp_path, start, end, i + 1)
+                        cut_clip(input_video, clip_temp_path, start, end, i + 1,
+                                 fade_out=fade_out)
                     import scene_detection
                     scene_detection.register_clip(clip_temp_path, start)
 
@@ -4184,6 +4507,11 @@ if __name__ == '__main__':
                     # re-dump after the pool is race-free.
                     success = render_clip(clip_temp_path, clip_final_path, output_format,
                                           subtitle_band=source_subtitle_band)
+                    if success and not clip_in_sync(clip_final_path, f"Clip {i+1}"):
+                        # Never build a hook, captions and an edit on a clip
+                        # whose picture lost frames: fail it, the job retries
+                        # it once and drops it if it is still broken.
+                        raise RuntimeError("framed clip failed the sync check")
                     if success:
                         print(f"   🎞️ Clip {i+1} framed")
                     deliver_path = clip_final_path
@@ -4236,6 +4564,15 @@ if __name__ == '__main__':
                                 mark=os.environ.get("WATERMARK") == "1",
                                 style=cap_style)
                         served = captioned or deliver_path
+                        # Quality gate on the finished file (qa.py): a hard
+                        # problem fails the clip (retried once, then dropped).
+                        import qa
+                        heard = [float(w.get("start", 0)) for seg in (words or {}).get("segments", [])
+                                 for w in seg.get("words", []) or []
+                                 if w_start - 0.05 <= float(w.get("start", 0)) < w_end]
+                        qa.check_clip(served, clip, sync_ok=clip_in_sync(served, f"Clip {i+1}"),
+                                      first_word_at=(min(heard) - w_start) if heard else None,
+                                      aspect=(9 / 16 if output_format in ("vertical", "auto") else None))
                         if os.environ.get("WATERMARK") == "1":
                             served = mark_delivery(served)
                         print(f"   ✅ Clip {i+1} ready: {clip_final_path}")
@@ -4264,7 +4601,7 @@ if __name__ == '__main__':
                 # directory are not for serving (watermarked.MARKER_FILE).
                 import watermarked
                 watermarked.mark_job(output_dir)
-            with ThreadPoolExecutor(max_workers=min(clip_workers, len(shorts))) as pool:
+            with ThreadPoolExecutor(max_workers=max(1, min(clip_workers, len(shorts)))) as pool:
                 # Best clip first: the pool starts work in submission order, so
                 # the user's first delivered clip is the strongest one instead
                 # of whatever came first in the video.

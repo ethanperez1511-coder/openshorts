@@ -4,6 +4,7 @@ Pure helpers for the Gemini clip-selection pipeline.
 Standard-library only so both main.py and gemini_worker.py can import it and
 the logic stays unit-testable without the heavy video dependencies.
 """
+import re
 import math
 
 # USD per 1M tokens (input, output incl. thinking), from ai.google.dev pricing.
@@ -365,7 +366,8 @@ def build_transcript_windows(transcript_result, video_duration,
     """
     segments = []
     for segment in transcript_result.get("segments", []):
-        text = str(segment.get("text") or "").strip()
+        # With voices known (speakers.py) the model reads who says what.
+        text = str(segment.get("speaker_text") or segment.get("text") or "").strip()
         if not text:
             continue
         segments.append((float(segment.get("start", 0)), float(segment.get("end", 0)), text))
@@ -488,10 +490,217 @@ def extend_end_to_thought(word_idx, clip_start, words, video_duration,
     return word_idx
 
 
+_SENTENCE_OPENERS = frozenset(
+    "it so but and the this that these those they we you he she if when what why how "
+    "because like now then there here my your our his her their yeah yes no well okay ok "
+    "bro look listen honestly actually basically people most some every everyone nobody "
+    "one two first second also or at in on for with after before once".split())
+
+
+# A sentence end the speaker runs straight past ("money. At least...") is not
+# where the thought ends, and a clip cut there lands on the next word's first
+# sound. The preferred endings have at least this much quiet after them.
+END_BREATH = 0.45
+# A comma and this long a stop ("form of you, [pause]"), or no punctuation at
+# all and a longer one: mid-phrase hesitations ("a gas powered [0.9 s]
+# vehicle") are common, so a bare pause has to be clearly longer.
+LONG_PAUSE = 0.8
+BARE_PAUSE = 1.2
+
+# Words a thought does not end on, however long the pause after them
+# ("you have to pay the [pause] ...").
+_DANGLING = frozenset(
+    "the a an to of and but so with my your our their his her its in on at for "
+    "or that this these those is was are were be been if because like um uh".split())
+
+# How sure each kind of ending is, best first (end_kind).
+END_KINDS = ("sentence_breath", "pause", "comma_pause", "sentence", "opener", "run_on")
+
+
+def end_kind(j, words):
+    """What kind of place word ``j`` is to end a clip, or None:
+    "sentence_breath": closes a sentence and the speaker stops for END_BREATH s
+    (or another voice takes over);
+    "pause": a BARE_PAUSE s stop after a word a thought can end on;
+    "comma_pause": a LONG_PAUSE s stop after a comma ("form of you, [pause]");
+    "sentence": closes a sentence with a short stop after it;
+    "run_on": closes a sentence with no stop at all (the next word's first
+    sound is inside the cut: the last resort);
+    "opener": the next word, after a short stop, opens a new sentence (in a
+    stretch the transcript never punctuated)."""
+    text = str(words[j].get("w") or "").strip()
+    bare = text.rstrip(_TRAILING_JUNK)
+    gap = (float(words[j + 1].get("s", 0)) - float(words[j].get("e", 0))
+           if j + 1 < len(words) else 9.0)
+    if _ends_thought(text):
+        # Someone else taking over is as good as a breath: the turn is over.
+        turn = (j + 1 < len(words) and words[j].get("spk") and words[j + 1].get("spk")
+                and words[j].get("spk") != words[j + 1].get("spk"))
+        if gap >= END_BREATH or turn:
+            return "sentence_breath"
+        # No gap at all: the next word's first sound is inside the cut.
+        return "sentence" if gap >= 0.2 else "run_on"
+    word = re.sub(r"[^a-z']", "", bare.lower())
+    if (j + 1 < len(words) and words[j].get("spk") and words[j + 1].get("spk")
+            and words[j].get("spk") != words[j + 1].get("spk") and word not in _DANGLING):
+        return "pause"  # another voice takes over: this one has finished
+    if bare.endswith((",", ";", ":", "-", "—")):
+        return "comma_pause" if gap >= LONG_PAUSE else None
+    if gap >= BARE_PAUSE:
+        return None if word in _DANGLING else "pause"
+    if gap >= 0.15 and word not in _DANGLING and j + 1 < len(words):
+        nxt = str(words[j + 1].get("w") or "").strip().lstrip("\"'“‘(")
+        first = re.split(r"['’,.!?]", nxt.lower())[0]
+        if nxt[:1].isupper() and first in _SENTENCE_OPENERS:
+            return "opener"
+    return None
+
+
+def _closes_thought(j, words, min_pause=0.8, pauses=True, breath=0.0):
+    """True when word ``j`` is a place a clip can end (end_kind): with
+    ``pauses`` False only a sentence end, with ``breath`` only one followed by
+    that much quiet."""
+    kind = end_kind(j, words)
+    if kind is None:
+        return False
+    if breath > 0:
+        return kind == "sentence_breath"
+    if not pauses:
+        return kind in ("sentence_breath", "sentence")
+    return True
+
+
+def settle_start_on_thought(word_idx, words, max_forward=3.0, max_back=2.0):
+    """Index of the word a clip that starts near ``word_idx`` should start on.
+
+    A clip that opens on the tail of the previous sentence ("...to make even
+    more money. It's an interesting business") opens on words that mean
+    nothing. When ``word_idx`` is mid-sentence, the next sentence start within
+    ``max_forward`` seconds wins (the fragment is dropped); failing that, the
+    one this sentence began on, within ``max_back`` seconds."""
+    def opens(j):
+        return j == 0 or _closes_thought(j - 1, words)
+
+    if opens(word_idx):
+        return word_idx
+    base = float(words[word_idx].get("s", 0))
+    for j in range(word_idx + 1, len(words)):
+        if float(words[j].get("s", 0)) - base > max_forward:
+            break
+        if opens(j):
+            return j
+    for j in range(word_idx - 1, -1, -1):
+        if base - float(words[j].get("s", 0)) > max_back:
+            break
+        if opens(j):
+            return j
+    return word_idx
+
+
+def _passes(main_speaker):
+    """(kinds of ending, voice) in the order they are tried: the surest kind
+    first, and the main person's words before anyone's at the two sure kinds."""
+    voices = [main_speaker, None] if main_speaker else [None]
+    out = []
+    for kind in ("sentence_breath", "pause"):
+        out += [((kind,), v) for v in voices]
+    out += [(("comma_pause",), None)]
+    out += [(("sentence",), v) for v in voices]
+    out += [(("opener",), None), (("run_on",), None)]
+    return out
+
+
+def _said_by(j, words, speaker, last=3):
+    """True when the clip's last ``last`` words up to ``j`` are ``speaker``'s:
+    a lone "Well." of theirs after someone else's line is not their ending."""
+    if speaker is None:
+        return True
+    return all(w.get("spk") in (None, speaker) for w in words[max(0, j - last + 1):j + 1])
+
+
+def settle_end_on_thought(word_idx, clip_start, words, video_duration,
+                          min_duration=15.0, max_duration=60.0,
+                          max_extend=12.0, backward=True, main_speaker=None):
+    """Index of the word a clip that ends near ``word_idx`` should end on.
+
+    A finished sentence first: the first word from ``word_idx`` on that closes
+    one, within ``max_extend`` seconds and ``max_duration`` of ``clip_start``
+    (the model usually stops a beat early); failing that the last one before
+    it, as long as the clip keeps ``min_duration`` and most of its length. A
+    clip a little shorter that ends on a full stop beats one that ends on
+    "and then I". Only when the transcript has no sentence end in reach does a
+    long pause count as one. ``word_idx`` itself when there is neither.
+
+    ``main_speaker`` (the transcript's "S1"): a clip ends on that person's
+    words when any in reach close a thought, never on the interviewer's
+    reaction or next question."""
+    n = len(words)
+    base_end = float(words[word_idx].get("e", 0))
+    floor = max(float(min_duration), 0.6 * (base_end - clip_start))
+    # Forward first, through every kind of ending: the model chose to run to
+    # about here, and the payoff is usually what comes next. Backing up to an
+    # earlier sentence is the last resort (it can drop the very line the clip
+    # is about).
+    def ahead(reach, passes):
+        for kinds, voice in passes:
+            for j in range(word_idx, n):
+                e = float(words[j].get("e", 0))
+                if (e - base_end > reach or e - clip_start > max_duration
+                        or e > float(video_duration)):
+                    break
+                if end_kind(j, words) in kinds and _said_by(j, words, voice):
+                    return j
+        return None
+
+    def behind(reach, passes):
+        for kinds, voice in passes:
+            for j in range(word_idx - 1, -1, -1):
+                e = float(words[j].get("e", 0))
+                if e - clip_start < floor or base_end - e > reach:
+                    break
+                if end_kind(j, words) in kinds and _said_by(j, words, voice):
+                    return j
+        return None
+
+    def behind_closest(passes):
+        # Backing up loses content: the nearest usable ending wins, whatever
+        # its kind, not the surest one twenty seconds back.
+        kinds = {k for p in passes for k in p[0]}
+        for j in range(word_idx - 1, -1, -1):
+            if float(words[j].get("e", 0)) - clip_start < floor:
+                break
+            if end_kind(j, words) in kinds and _said_by(j, words, main_speaker if any(
+                    p[1] for p in passes) and end_kind(j, words) in ("sentence_breath", "pause")
+                    else None):
+                return j
+        return None
+
+    every = _passes(main_speaker)
+    theirs = [p for p in every if p[1] is not None and p[0][0] in ("sentence_breath", "pause")]
+    near = min(4.0, max_extend)
+    # 1. the main person finishing, just ahead or just behind (the other voice
+    #    is usually a short reaction or the next question); 2. any sure ending
+    #    a few seconds on; 3. anything as far as ``max_extend``: a weaker ending
+    #    right here beats a sure one ten seconds into the next topic, and the
+    #    payoff usually comes after where the model stopped; 4. back, last.
+    usable = [p for p in every if p[0][0] != "run_on"]
+    last_resort = [p for p in every if p[0][0] == "run_on"]
+    stages = [lambda: ahead(near, theirs), lambda: behind(6.0, theirs) if backward else None,
+              lambda: ahead(near, usable), lambda: ahead(max_extend, usable),
+              lambda: behind_closest(usable) if backward else None,
+              lambda: ahead(near, last_resort),
+              lambda: behind(float("inf"), last_resort) if backward else None]
+    for stage in stages:
+        found = stage()
+        if found is not None:
+            return found
+    return word_idx
+
+
 def snap_clip_to_words(start, end, words, video_duration,
                        min_duration=15.0, max_duration=60.0,
                        search_window=1.5, max_lead=0.35, max_tail=0.45,
-                       finish_thought=True):
+                       finish_thought=True, end_grace=0.0, main_speaker=None):
     """
     Snap Gemini-proposed clip boundaries onto real word boundaries plus a bit
     of the surrounding silence. LLMs are bad at millisecond arithmetic; the
@@ -501,6 +710,13 @@ def snap_clip_to_words(start, end, words, video_duration,
     words: [{'w','s','e'}, ...] for the whole video, sorted by start.
     Returns (start, end); falls back to the input if no words are nearby or
     snapping cannot satisfy the duration bounds.
+
+    ``end_grace``: seconds a clip may run past ``max_duration`` to reach the
+    end of its sentence. The length limit is a preference; a clip that stops
+    in the middle of a sentence is a defect, so the limit gives first.
+
+    ``main_speaker``: with the words labelled by voice (``spk``), the clip
+    ends on that person's words when it can (settle_end_on_thought).
     """
     original = (round(float(start), 3), round(float(end), 3))
     if not words:
@@ -514,6 +730,8 @@ def snap_clip_to_words(start, end, words, video_duration,
     candidates = [s for s in starts if abs(s - new_start) <= search_window]
     if candidates:
         word_start = min(candidates, key=lambda s: abs(s - new_start))
+        if finish_thought:
+            word_start = starts[settle_start_on_thought(starts.index(word_start), words)]
         prev_ends = [e for e in ends if e <= word_start]
         if prev_ends:
             gap = max(0.0, word_start - max(prev_ends))
@@ -531,8 +749,10 @@ def snap_clip_to_words(start, end, words, video_duration,
             # The model often stops a beat early, mid-point. Carry the end on
             # to where the sentence (or the speaker's pause) actually lands.
             idx = ends.index(word_end)
-            idx = extend_end_to_thought(idx, new_start, words, video_duration,
-                                        max_duration=max_duration)
+            idx = settle_end_on_thought(idx, new_start, words, video_duration,
+                                        min_duration=min_duration,
+                                        max_duration=max_duration + end_grace,
+                                        main_speaker=main_speaker)
             word_end = ends[idx]
         next_starts = [s for s in starts if s >= word_end]
         if next_starts:
@@ -542,19 +762,43 @@ def snap_clip_to_words(start, end, words, video_duration,
             tail = max_tail
         new_end = min(float(video_duration), word_end + tail)
 
+    def _air_after(word_end, most=0.2):
+        # Never into the next word: half the silence after this one, at most.
+        nxt = [st for st in starts if st >= word_end]
+        return min(most, max(0.0, (min(nxt) - word_end) / 2)) if nxt else most
+
     # Repair duration bounds while staying on word boundaries.
     if new_end - new_start < min_duration:
         target = new_start + min_duration
         later = sorted(e for e in ends if e >= target)
         if later and later[0] - new_start <= max_duration:
-            new_end = min(float(video_duration), later[0] + 0.2)
+            end_idx = ends.index(later[0])
+            if finish_thought:
+                end_idx = settle_end_on_thought(
+                    end_idx, new_start, words, video_duration,
+                    min_duration=min_duration, max_duration=max_duration + end_grace,
+                    backward=False, main_speaker=main_speaker)
+            new_end = min(float(video_duration), ends[end_idx] + _air_after(ends[end_idx]))
         else:
             return original
-    if new_end - new_start > max_duration:
-        target = new_start + max_duration
+    limit = max_duration + (end_grace if finish_thought else 0.0)
+    if new_end - new_start > limit:
+        target = new_start + limit
         earlier = [e for e in ends if new_start < e <= target]
-        new_end = (max(earlier) + 0.2) if earlier else target
-        new_end = min(new_end, new_start + max_duration, float(video_duration))
+        # The last finished sentence that fits, before any word that fits.
+        closed = []
+        for kinds, voice in (_passes(main_speaker) if finish_thought else ()):
+            closed = [ends[j] for j in range(len(words))
+                      if new_start + min_duration <= ends[j] <= target
+                      and end_kind(j, words) in kinds
+                      and _said_by(j, words, voice)]
+            if closed:
+                break
+        if closed:
+            new_end = max(closed) + _air_after(max(closed))
+        else:
+            new_end = (max(earlier) + _air_after(max(earlier))) if earlier else target
+        new_end = min(new_end, new_start + limit, float(video_duration))
 
     if new_end <= new_start or new_end - new_start < min_duration:
         return original

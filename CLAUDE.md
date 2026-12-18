@@ -50,6 +50,8 @@ Ingest (yt-dlp or upload) → transcription (word timestamps) → scene detectio
 - Download routing, yt-dlp clients, paid proxy ledger → `docs/architecture/proxy-routing.md`
 - Remote CPU worker (second host renders free jobs) → `docs/architecture/remote-worker.md`
 - Multiprocess API (engine + front processes, status snapshots, shared cache epoch) → `docs/architecture/multiprocess-api.md`
+- The edit pass (pause cuts, flash-forward, punch-ins, music, slow-motion ending, sync check) → `docs/architecture/viral-edit.md`
+- Clip Brain (evidence collection, short-to-source matching, blind labels, fair pattern mining) → `docs/architecture/clip-brain.md`
 
 ## Hard rules
 
@@ -72,6 +74,19 @@ Ingest (yt-dlp or upload) → transcription (word timestamps) → scene detectio
 - The hook + captions (+ `wm_`) burn runs on the card (`gpu_burn` + `osrender burn`) and its pictures must stay byte-identical to the ffmpeg graph it replaces: a change to the hook overlay, the `ass` caption filter, `main.watermark_filter` or the burn kernels runs `tests/test_gpu_burn_equivalence.py` on a GPU. A filter `gpu_burn` cannot read burns with ffmpeg.
 - Pro mode (`pro_mode.py`) renders frame by frame on the CPU: always through `pro_mode.run` (own process, host slot), never inside the API or a job thread, and `PRO_MODE=auto` stays opt-in. The pro file is a `recut_` with its `recipe`; never a new filename prefix.
 - Canonical files are always clean; the free-plan mark exists only on the served `wm_` copy (`main.mark_delivery` / `app._deliver`). While a job has `.marked`, `/videos` refuses its clean deliverables. On this host's free jobs the clean captioned twin may be only a recipe (`clean_twin.py`): code that opens a free clip's clean twin calls `clean_twin.materialize` first.
+
+**The edit pass**
+- `EDIT_PUNCH_IN` is the edit's own switch; never set `PUNCH_IN=1` for it (that is `punch_in.py`, which loses the frames of every push on this image's ffmpeg).
+- Cuts go through `viral_edit.on_frame_grid` / `fade_on_grid` and no filter may change frame size mid-stream. A change to `viral_edit.render` is measured again for sound and picture drift per shot, not only for total length.
+- A clip that fails `main.clip_in_sync` is never delivered. Captions cover the speech only, never the ending.
+- The owner's music and b-roll live in `studio_data/` (ignored), never in the repo.
+- Speaker labels (`speakers.py`) are a preference, never a filter: an unlabelled or one-voice transcript must behave exactly as before, and a labelling failure never fails a job.
+
+**Clip Brain**
+- No rule without evidence: a pattern ships with its examples, counter-examples, sample size and interval, and "not proven" is shown as such. Compare clips only against their own channel and within the age window.
+- Brain data (numbers, captions, raw answers) lives in `studio_data/clip_brain/`, never in the repo. Labelling is the only paid stage and always estimates before spending.
+- With `PAPER_EDIT=1` nothing renders before review: `paper_edit.review` runs after the metadata is written and before the render pool; the approval file is read as integers only. A timeout renders the best `top_n`, never everything.
+- `qa.check_clip` runs on every served file; a hard problem raises (the job retries the clip once). `qa.fix_packaging` never blocks a job: a failed model call only skips the title check.
 
 **Clip selection**
 - The scoring pass ranks every window (global top N), never "choose up to K per batch". The `min_clips` floor is enforced in code.

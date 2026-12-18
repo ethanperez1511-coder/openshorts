@@ -55,6 +55,10 @@ def run_cli(monkeypatch, tmp_path):
         namespace = {
             "argparse": argparse, "os": os, "time": time, "json": json,
             "threading": threading, "layout_picker": SimpleNamespace(ENABLED=False),
+            # The plan pass is a boundary like the others: off, so the CLI
+            # takes its usual path (paper_edit.wanted() is read before
+            # --skip-analysis short-circuits the rest).
+            "paper_edit": SimpleNamespace(wanted=lambda: False),
             "download_youtube_video": download,
             "render_clip": lambda video, path, fmt: renders.append((video, path, fmt)),
         }

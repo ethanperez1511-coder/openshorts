@@ -55,3 +55,6 @@ osrender/target/
 
 # Personal studio data (campaigns, presets, schedule, batch queue)
 studio_data/
+
+# My logos and other personal files (not part of the app)
+Claude outputs/

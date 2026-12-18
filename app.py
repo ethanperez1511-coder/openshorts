@@ -4691,6 +4691,14 @@ app.include_router(_free_tools.router)
 # schedule and batch queue, kept as JSON files under studio_data/.
 import studio_store as _studio_store
 app.include_router(_studio_store.router)
+import paper_edit as _paper_edit
+app.include_router(_paper_edit.router)
+from clip_brain import api as _brain_api
+app.include_router(_brain_api.router)
+_brain_api.start()
+import source_watcher as _source_watcher
+app.include_router(_source_watcher.router)
+_source_watcher.start()
 
 # Enable CORS for frontend. Cloud mode locks this down to the configured origins;
 # self-host keeps the permissive wildcard it has always used.

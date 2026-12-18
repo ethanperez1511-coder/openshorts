@@ -44,6 +44,22 @@ class DetailClipModel(BaseModel):
     # the dashboard. Defaulted so a small local model that skips it does not
     # fail schema validation and lose the clip.
     why: str = ""
+    # Flash-forward hook: the clip's single strongest 1.5-4.5 s line (absolute
+    # seconds, inside the clip), shown first before the clip plays from its
+    # start (main.teaser_span). Optional: no teaser when the clip already
+    # opens on its best line.
+    teaser_start: Optional[float] = None
+    teaser_end: Optional[float] = None
+    # The ending: the 1.5-2.5 s where the main person (not the interviewer)
+    # lands their best line, replayed in slow motion (main.aura_span).
+    aura_start: Optional[float] = None
+    aura_end: Optional[float] = None
+    # What kind of moment this is, in the Clip Brain's own words, so its
+    # proven patterns can be applied before anything renders (paper_edit.py).
+    hook_type: Optional[str] = None
+    topic: Optional[str] = None
+    payoff_type: Optional[str] = None
+    emotion: Optional[str] = None
 
 
 class DetailResponse(BaseModel):
@@ -268,7 +284,12 @@ Rules:
   moment force a cold viewer (no context) to keep watching? Windows that only
   work with prior context score low.
 - Prefer windows with strong hooks, conflict, surprise, outrage, emotion,
-  novelty, big numbers, or a clear payoff.
+  novelty, big numbers, or a clear payoff. Score highest: a story with a
+  payoff, a bold opinion, money/status/lifestyle moments, and a sharp
+  thought-provoking lesson that stands on its own.
+- A transcript tagged [S1], [S2]... marks who is talking; S1 is the main
+  person (the one who talks most). A window that is mostly the interviewer
+  (not S1) talking scores low.
 - A window may carry `viewers_clipped` / `viewer_clip_views`: the stream's own
   live viewers clipped that stretch themselves. That is strong evidence the
   moment lands even when the transcript looks thin (a chase, a crash, a scream),
@@ -307,12 +328,45 @@ CLIP RULES:
 - FINISH THE THOUGHT: the clip ends only once the speaker has completed the
   point, story or punchline: on the last word of a full sentence, never
   mid-sentence and never on a setup whose answer comes next. If the payoff
-  lands a few seconds after the obvious line, include it. Most strong talking
-  clips run 25-45 seconds; a clip under 20 seconds is usually a fragment, not
-  a story, so only return one when the whole moment truly fits.
-- PICK THE STRONGEST MOMENTS: favour a clear story or argument with a payoff,
-  a surprising fact or number, real emotion, or a quotable line. Skip
-  pleasantries, setup with no payoff, and the interviewer talking.
+  lands a few seconds after the obvious line, include it.
+- LENGTH: aim for 25-40 seconds, the range viral clips cluster in. Go to the
+  maximum only when the story truly needs it; under 20 seconds is usually a
+  fragment, not a moment.
+- THE MAIN PERSON: the clip is about the person the video is about (the guest
+  or creator), not whoever is asking the questions. When the transcript is
+  tagged [S1], [S2]..., each tag marks where that voice starts talking and S1
+  is the main person (the one who talks most). Their words open it when
+  possible and their words END it: never end on the interviewer's reaction or
+  next question.
+- AURA MOMENT (aura_start / aura_end): the 1.5-2.5 seconds, inside the clip,
+  where the main person lands their most confident line: the last words of
+  their best answer. It is replayed in slow motion as the clip's ending, so it
+  must be THEM speaking, never the interviewer. Leave both null if the main
+  person never finishes a line in the clip.
+- OPEN ON THE HOOK: viewers decide to stay or swipe in the first 1-3 seconds.
+  The first words must be the most surprising, bold or intriguing line of the
+  moment (a claim, a number, a reaction, the start of a conflict), never a
+  greeting, a "so", a slow wind-up or "let me tell you about the time...".
+  If the best line comes mid-story, start as close to it as the clip can
+  still make sense.
+- FLASH-FORWARD (teaser_start / teaser_end): if the clip's single most
+  striking line (the punchline, the shocking number, the bold claim) is NOT
+  already in its first 3 seconds, give its exact span: 1.5-4.5 seconds, one
+  complete phrase, inside the clip. It is played first, as a cold open, then
+  the clip runs from its start. Leave both null when the clip already opens
+  on its best line or no line works out of context.
+- END SO IT LOOPS when you can: prefer an ending whose last line flows back
+  into the opening (an open question, a callback, a line that makes the start
+  hit harder). Replays count as views. Never cut the payoff to get a loop.
+- PICK THE STRONGEST MOMENTS. Rank these kinds first:
+  1. a story with a clear payoff (funny, embarrassing, dramatic),
+  2. a bold opinion or hot take people will agree or argue with,
+  3. money, status or lifestyle (a big purchase, a number, a flex),
+  4. a surprising fact or number,
+  5. a serious, thought-provoking lesson told in one clean line.
+  Every clip must make sense to a cold viewer with no context. Skip
+  pleasantries, setup with no payoff, the interviewer talking, and anything
+  that only works with the earlier conversation.
 - When a window has `viewer_moments` ([start, end] stretches the stream's
   viewers clipped), the best clip of that window should cover the strongest
   of them, opening a few seconds before it so the moment has its setup.
@@ -351,7 +405,14 @@ HOOK PLAYBOOK — pick the strongest fitting pattern for `viral_hook_text` (max 
 
 COPY RULES — ALL text fields (descriptions, title, hook) MUST be written in TRANSCRIPT_LANGUAGE ({language}):
 - Descriptions (TikTok + Instagram): 1-2 punchy sentences that tease the payoff
-  without spoiling it, then 3-5 topically relevant hashtags. No generic hashtag spam.
+  without spoiling it, then 6-8 hashtags: mostly specific ones for this
+  moment's niche (the person, the topic) plus 2-3 broad discovery tags
+  (e.g. #fyp #viral #podcast). Never unrelated tags.
+- SEARCHABLE: TikTok and YouTube are search engines. The title and both
+  descriptions START with the plain words people would search (the person's
+  name if known + the topic, e.g. "TJR on why most traders fail"), then the
+  curiosity. The hook names the topic too, so caption, speech and on-screen
+  text agree.
 - `video_title_for_youtube_short`: max 100 chars, curiosity-driven, no fake claims.
 - `predicted_score`: honest 0-100 estimate of viral potential.
 - `why`: one sentence, max 20 words, naming what makes THIS moment worth a
@@ -374,7 +435,15 @@ Return only:
       "video_description_for_instagram": "<description + hashtags>",
       "video_title_for_youtube_short": "<title max 100 chars>",
       "viral_hook_text": "<short overlay max 10 words>",
-      "why": "<one sentence, max 20 words>"
+      "why": "<one sentence, max 20 words>",
+      "teaser_start": <number or null>,
+      "teaser_end": <number or null>,
+      "aura_start": <number or null>,
+      "aura_end": <number or null>,
+      "hook_type": "<bold_claim|question|number_or_money|story_open|conflict|joke|reaction|lesson|other>",
+      "topic": "<money_lifestyle|trading_lesson|mindset_motivation|personal_story|hot_take_opinion|funny_banter|other>",
+      "payoff_type": "<punchline|lesson|reveal_number|twist|emotional|none>",
+      "emotion": "<inspiring|funny|shocking|serious|controversial|calm>"
     }}
   ]
 }}

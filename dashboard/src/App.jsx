@@ -1,10 +1,13 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
-import { Upload, Sparkles, Youtube, Instagram, Share2, ChevronDown, Check, Activity, LayoutDashboard, Settings, Plus, History, X, Terminal, Shield, LayoutGrid, Image, Globe, RotateCcw, Calendar, AlertTriangle, KeyRound, Bot, Users, Smartphone, ExternalLink, Copy, CheckCircle2, Mail, Loader2, Download, Menu, Lock, Rocket, Target, SlidersHorizontal, ListOrdered, CalendarDays } from 'lucide-react';
+import { Upload, Sparkles, Youtube, Instagram, Share2, ChevronDown, Check, Activity, LayoutDashboard, Settings, Plus, History, X, Terminal, Shield, LayoutGrid, Image, Globe, RotateCcw, Calendar, AlertTriangle, KeyRound, Bot, Users, Smartphone, ExternalLink, Copy, CheckCircle2, Mail, Loader2, Download, Menu, Lock, Rocket, Target, SlidersHorizontal, ListOrdered, CalendarDays, Radar, ClipboardCheck, Brain } from 'lucide-react';
 import KeyInput from './components/KeyInput';
 import CampaignsTab from './components/studio/CampaignsTab';
 import PresetsTab from './components/studio/PresetsTab';
 import BatchTab from './components/studio/BatchTab';
 import ScheduleTab from './components/studio/ScheduleTab';
+import SourcesTab from './components/studio/SourcesTab';
+import ReviewTab from './components/studio/ReviewTab';
+import BrainTab from './components/studio/BrainTab';
 import MediaInput from './components/MediaInput';
 import McpConnectCard from './components/McpConnectCard';
 import ResultCard from './components/ResultCard';
@@ -1481,6 +1484,9 @@ function App() {
     { id: 'dashboard', ord: '01', icon: LayoutDashboard, label: 'Clip Generator', short: 'clips', primary: true },
     // ChopShop studio (self-host): campaign work around the clipper.
     ...(!billingEnabled ? [
+      { id: 'sources', ord: 'c0', icon: Radar, label: 'Auto-Finder', short: 'finder' },
+      { id: 'review', ord: 'c0b', icon: ClipboardCheck, label: 'Review', short: 'review' },
+      { id: 'brain', ord: 'c0c', icon: Brain, label: 'Brain', short: 'brain' },
       { id: 'campaigns', ord: 'c1', icon: Target, label: 'Campaigns', short: 'campaigns', primary: true },
       { id: 'batch', ord: 'c2', icon: ListOrdered, label: 'Batch Queue', short: 'batch' },
       { id: 'presets', ord: 'c3', icon: SlidersHorizontal, label: 'Presets', short: 'presets' },
@@ -2302,6 +2308,15 @@ function App() {
           )} */}
 
           {/* View: Dashboard (Idle) */}
+          {activeTab === 'brain' && (
+            <div className="h-full overflow-y-auto custom-scrollbar animate-fade"><BrainTab /></div>
+          )}
+          {activeTab === 'review' && (
+            <div className="h-full overflow-y-auto custom-scrollbar animate-fade"><ReviewTab onOpenJob={openJob} /></div>
+          )}
+          {activeTab === 'sources' && (
+            <div className="h-full overflow-y-auto custom-scrollbar animate-fade"><SourcesTab onOpenJob={openJob} /></div>
+          )}
           {activeTab === 'campaigns' && (
             <div className="h-full overflow-y-auto custom-scrollbar animate-fade"><CampaignsTab /></div>
           )}

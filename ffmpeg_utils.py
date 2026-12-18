@@ -492,17 +492,22 @@ def cut_rate_filter(input_video):
     return ["-vf", f"fps={target.numerator}/{target.denominator}"]
 
 
-def with_edge_fades(audio_args, duration):
+def with_edge_fades(audio_args, duration, fade_out=None):
     """Add a short fade-in and a soft fade-out to a clip's audio
     (``CLIP_AUDIO_FADE=1``; ``CLIP_FADE_OUT_SECONDS``, default 0.5), so a clip
     never starts on a click or stops on a chopped sound. Chained after the
-    loudness filter when there is one (two -af flags would drop one)."""
+    loudness filter when there is one (two -af flags would drop one).
+    ``fade_out`` caps the fade-out: the seconds of quiet after the last word."""
     if os.environ.get("CLIP_AUDIO_FADE", "0") != "1" or duration <= 2.0:
         return audio_args
     try:
         out_d = float(os.environ.get("CLIP_FADE_OUT_SECONDS", "0.5"))
     except ValueError:
         out_d = 0.5
+    if fade_out is not None:
+        # The caller knows where the last word ends: the fade must not start
+        # before it, or the clip's final word is heard half-swallowed.
+        out_d = min(out_d, float(fade_out))
     out_d = max(0.05, min(out_d, duration / 4))
     fade = (f"afade=t=in:st=0:d=0.03,"
             f"afade=t=out:st={duration - out_d:.3f}:d={out_d:.3f}")
@@ -515,7 +520,7 @@ def with_edge_fades(audio_args, duration):
     return args
 
 
-def cut_clip(input_video, clip_temp_path, start, end, clip_number):
+def cut_clip(input_video, clip_temp_path, start, end, clip_number, fade_out=None):
     """Cut [start, end] out of the source into ``clip_temp_path``.
 
     Raises RuntimeError with ffmpeg's own stderr when the cut does not produce
@@ -535,7 +540,8 @@ def cut_clip(input_video, clip_temp_path, start, end, clip_number):
     """
     encode_args = video_encode_args(INTERMEDIATE)
     rate = cut_rate_filter(input_video)
-    audio_args = with_edge_fades(audio_encode_args(), float(end) - float(start))
+    audio_args = with_edge_fades(audio_encode_args(), float(end) - float(start),
+                                 fade_out=fade_out)
     command = [
         'ffmpeg', '-y',
         '-ss', str(start),
